@@ -2,7 +2,7 @@
 
 **Status:** Draft v1 · **Target machine:** Creality Ender 3 / Ender 3 Pro (220 × 220 mm) with a diode laser on the part-cooling fan port
 **Product:** A browser-only web app that converts a raster image into laser G-code (engrave + cut), with live preview, time estimate and `.gcode` export.
-**Progress:** Phase 0 ✅ scaffold · Phase 1 ✅ raster preview · Phase 2 ⏳ G-code engine
+**Progress:** Phase 0 ✅ scaffold · Phase 1 ✅ raster preview · Phase 2 ✅ G-code engine · Phase 3 ⏳ cut tracing
 
 ---
 

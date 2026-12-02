@@ -145,15 +145,44 @@ export function MachinePanel() {
             onChange={(homeZ) => setMachine({ homeZ })}
           />
         </div>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] text-ink-300">Move to focus Z</p>
+            <p className="text-[10px] text-ink-500">Emit one G1 Z move before burning</p>
+          </div>
+          <Toggle
+            label="Move Z to the focus height before the job"
+            checked={machine.moveToFocusZ}
+            onChange={(moveToFocusZ) => setMachine({ moveToFocusZ })}
+          />
+        </div>
       </div>
 
-      {machine.homeZ ? (
+      {machine.homeZ && (
         <Note tone="danger">
           Z homing can drive the bed into a carriage-mounted laser module. Only enable this if your
           machine is physically set up for it.
         </Note>
-      ) : (
-        <Note>Z is left alone; set the focus height manually and keep it fixed for the whole job.</Note>
+      )}
+
+      {machine.moveToFocusZ &&
+        (machine.focusZMm > 0 ? (
+          <Note tone="warn">
+            G-code will emit <span className="font-mono">G1 Z{machine.focusZMm.toFixed(1)}</span>{' '}
+            before the first burn. Confirm the head is clear of clamps and the focus height is
+            valid.
+          </Note>
+        ) : (
+          <Note tone="danger">
+            Focus Z is 0, so no Z move will be emitted. Set a height above 0 if you want the head to
+            move before burning.
+          </Note>
+        ))}
+
+      {!machine.homeZ && !machine.moveToFocusZ && (
+        <Note>
+          Z is left alone; set the focus height manually and keep it fixed for the whole job.
+        </Note>
       )}
 
       <Field label="Focus Z" hint="laser focus height">

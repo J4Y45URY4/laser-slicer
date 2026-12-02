@@ -68,6 +68,8 @@ export interface MachineSettings {
   homeXY: boolean
   /** Off by default: a carriage-mounted laser can crash into the bed on Z homing. */
   homeZ: boolean
+  /** Opt-in: emit a single Z move to `focusZMm` before burning. Off by default. */
+  moveToFocusZ: boolean
   focusZMm: number
   laserMode: LaserTrigger
 }

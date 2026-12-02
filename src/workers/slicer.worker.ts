@@ -1,8 +1,11 @@
 import { tuneLuminance } from '@/lib/adjust'
 import { MAX_GRID_CELLS } from '@/lib/defaults'
 import { ditherLuminance } from '@/lib/dither'
+import { estimateSeconds } from '@/lib/estimate'
+import { buildGcode, gcodeByteLength } from '@/lib/gcode'
 import { computeGridSize, placementOverflow, resolvePlacement } from '@/lib/placement'
 import { levelsToRgba, rgbaToLuminance } from '@/lib/preview'
+import { buildRasterPath } from '@/lib/raster'
 import type { PlacementRect, SliceSettings, SliceStats } from '@/lib/types'
 import type { SliceRequest, WorkerRequest, WorkerResponse } from './protocol'
 
@@ -83,8 +86,7 @@ function drawRotated(
 }
 
 async function handleSlice(request: SliceRequest): Promise<void> {
-  const { jobId, image, settings } = request
-  let transferred = false
+  const { jobId, image, settings, sourceName } = request
 
   try {
     const rect = resolvePlacement(settings.bed, settings.placement, {
@@ -110,12 +112,102 @@ async function handleSlice(request: SliceRequest): Promise<void> {
     if (grid.cells > 4_000_000) {
       warnings.push('Very large grid — slicing and preview may feel slow.')
     }
+    if (settings.cut.enabled) {
+      warnings.push('Cut paths arrive in Phase 3; this file contains raster moves only.')
+      if (!settings.raster.enabled) {
+        warnings.push('The job would be empty: raster is off and cut tracing is not available yet.')
+      }
+    }
 
     const stats = emptyStats(grid.cells)
     stats.warnings = warnings
 
-    if (!settings.raster.enabled) {
+    let preview: ImageData | null = null
+    let levels: Uint8Array | null = null
+
+    if (settings.raster.enabled) {
+      const { cols, rows } = grid
+      const canvas = new OffscreenCanvas(cols, rows)
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      if (!ctx) throw new Error('Canvas 2D is unavailable in this browser.')
+
+      // Paper is white; transparent source pixels read as unburned.
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, cols, rows)
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      drawRotated(ctx, image, cols, rows, settings.placement.rotationDeg)
+
+      const pixels = ctx.getImageData(0, 0, cols, rows)
+      const luminance = new Float32Array(cols * rows)
+      rgbaToLuminance(pixels.data, luminance)
+
+      const toned = tuneLuminance(luminance, {
+        brightness: settings.raster.brightness,
+        contrast: settings.raster.contrast,
+        gamma: settings.raster.gamma,
+      })
+
+      const dithered = ditherLuminance(toned, cols, rows, {
+        mode: settings.raster.mode,
+        serpentine: settings.raster.serpentine,
+        levels: settings.raster.quantizeLevels,
+        invert: settings.raster.invert,
+      })
+      levels = dithered.data
+
+      preview = new ImageData(cols, rows)
+      levelsToRgba(dithered.data, dithered.levels, preview.data)
+
+      let burnCells = 0
+      for (let i = 0; i < dithered.data.length; i++) {
+        if (dithered.data[i] > 0) burnCells++
+      }
+      stats.burnCells = burnCells
+    } else {
       warnings.push('Raster engraving is off.')
+    }
+
+    const path = levels
+      ? buildRasterPath(levels, grid.cols, grid.rows, rect, {
+          dotPitchMm: settings.raster.dotPitchMm,
+          lineSpacingMm: settings.raster.lineSpacingMm,
+          levels: settings.raster.mode === 'grayscale' ? settings.raster.quantizeLevels : 2,
+          powerPct: settings.raster.powerPct,
+          minPowerPct: settings.raster.minPowerPct,
+          serpentine: settings.raster.serpentine,
+        })
+      : { segments: [], burnLengthMm: 0, travelLengthMm: 0 }
+
+    stats.rasterSegments = path.segments.length
+    stats.burnLengthMm = path.burnLengthMm
+    stats.travelLengthMm = path.travelLengthMm
+    stats.estimatedSeconds = estimateSeconds({
+      burnLengthMm: path.burnLengthMm,
+      travelLengthMm: path.travelLengthMm,
+      // Match the feeds that buildGcode actually emits (clamped to maxFeed).
+      burnFeedMmMin: Math.min(settings.raster.feedMmMin, settings.machine.maxFeedMmMin),
+      travelFeedMmMin: Math.min(settings.machine.travelFeedMmMin, settings.machine.maxFeedMmMin),
+      laserToggles: path.segments.length * 2,
+    })
+
+    if (jobId !== activeJob) return
+
+    // Paint the preview before serializing; a large file can take a moment and
+    // the operator should see the burn pattern immediately.
+    if (preview) {
+      scope.postMessage(
+        {
+          type: 'preview',
+          jobId,
+          raster: preview,
+          contours: [],
+          bounds: boundsOf(rect),
+          stats,
+        },
+        [preview.data.buffer as ArrayBuffer],
+      )
+    } else {
       scope.postMessage({
         type: 'preview',
         jobId,
@@ -124,64 +216,22 @@ async function handleSlice(request: SliceRequest): Promise<void> {
         bounds: boundsOf(rect),
         stats,
       })
-      return
     }
 
-    const { cols, rows } = grid
-    const canvas = new OffscreenCanvas(cols, rows)
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })
-    if (!ctx) throw new Error('Canvas 2D is unavailable in this browser.')
-
-    // Paper is white; transparent source pixels read as unburned.
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, cols, rows)
-    ctx.imageSmoothingEnabled = true
-    ctx.imageSmoothingQuality = 'high'
-    drawRotated(ctx, image, cols, rows, settings.placement.rotationDeg)
-
-    const pixels = ctx.getImageData(0, 0, cols, rows)
-    const luminance = new Float32Array(cols * rows)
-    rgbaToLuminance(pixels.data, luminance)
-
-    const toned = tuneLuminance(luminance, {
-      brightness: settings.raster.brightness,
-      contrast: settings.raster.contrast,
-      gamma: settings.raster.gamma,
+    const gcode = buildGcode({
+      settings,
+      source: { name: sourceName, width: image.width, height: image.height },
+      segments: path.segments,
+      stats,
     })
-
-    const dithered = ditherLuminance(toned, cols, rows, {
-      mode: settings.raster.mode,
-      serpentine: settings.raster.serpentine,
-      levels: settings.raster.quantizeLevels,
-      invert: settings.raster.invert,
-    })
-
-    const preview = new ImageData(cols, rows)
-    levelsToRgba(dithered.data, dithered.levels, preview.data)
-
-    let burnCells = 0
-    for (let i = 0; i < dithered.data.length; i++) {
-      if (dithered.data[i] > 0) burnCells++
-    }
-    stats.burnCells = burnCells
-
-    if (jobId !== activeJob) {
-      image.close()
-      return
+    stats.gcodeBytes = gcodeByteLength(gcode)
+    if (stats.gcodeBytes > 32 * 1024 * 1024) {
+      stats.warnings.push(
+        'G-code is over 32 MB; some 8-bit boards may stutter reading the file from SD.',
+      )
     }
 
-    scope.postMessage(
-      {
-        type: 'preview',
-        jobId,
-        raster: preview,
-        contours: [],
-        bounds: boundsOf(rect),
-        stats,
-      },
-      [preview.data.buffer as ArrayBuffer],
-    )
-    transferred = true
+    scope.postMessage({ type: 'gcode', jobId, gcode, stats })
   } catch (error) {
     if (jobId === activeJob) {
       scope.postMessage({
@@ -191,6 +241,6 @@ async function handleSlice(request: SliceRequest): Promise<void> {
       })
     }
   } finally {
-    if (!transferred) image.close()
+    image.close()
   }
 }

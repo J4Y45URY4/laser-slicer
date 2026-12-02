@@ -1,5 +1,12 @@
+import { useExportGcode } from '@/hooks/useExportGcode'
 import { MAX_GRID_CELLS } from '@/lib/defaults'
-import { computeGridSize, placementOverflow, resolvePlacement } from '@/lib/placement'
+import {
+  computeGridSize,
+  formatBytes,
+  formatDuration,
+  placementOverflow,
+  resolvePlacement,
+} from '@/lib/placement'
 import { useSlicerStore } from '@/store/useSlicerStore'
 import { useSliceRuntimeStore } from '@/store/useSliceRuntimeStore'
 import { Note } from '../ui/Note'
@@ -41,6 +48,7 @@ export function StatsPanel() {
   const status = useSliceRuntimeStore((state) => state.status)
   const stats = useSliceRuntimeStore((state) => state.stats)
   const runtimeError = useSliceRuntimeStore((state) => state.error)
+  const { canExport, exportGcode, filename } = useExportGcode()
 
   const rect = resolvePlacement(settings.bed, settings.placement, image)
   const overflow = placementOverflow(rect, settings.bed)
@@ -53,16 +61,21 @@ export function StatsPanel() {
       ? (burnCells / rasterCells) * 100
       : null
 
-  const warnings: string[] = []
-  if (!image) warnings.push('No image loaded yet.')
-  if (overflow) warnings.push(`Placement is ${overflow.total.toFixed(1)} mm outside the bed.`)
+  const warnings = new Set<string>()
+  if (!image) warnings.add('No image loaded yet.')
+  if (overflow) warnings.add(`Placement is ${overflow.total.toFixed(1)} mm outside the bed.`)
   if (grid && grid.cells > MAX_GRID_CELLS) {
-    warnings.push(`Grid has ${grid.cells.toLocaleString()} cells, above the 16 M guard.`)
+    warnings.add(`Grid has ${grid.cells.toLocaleString()} cells, above the 16 M guard.`)
   }
-  if (settings.machine.homeZ) warnings.push('Z homing is enabled — confirm the laser cannot crash.')
+  if (settings.machine.homeZ) warnings.add('Z homing is enabled — confirm the laser cannot crash.')
+  if (settings.machine.moveToFocusZ && settings.machine.focusZMm <= 0) {
+    warnings.add('Focus Z is 0, so no Z move will be emitted.')
+  }
   if (!settings.raster.enabled && !settings.cut.enabled) {
-    warnings.push('Raster and cut are both off; the job would be empty.')
+    warnings.add('Raster and cut are both off; the job would be empty.')
   }
+  for (const warning of stats?.warnings ?? []) warnings.add(warning)
+  const warningList = [...warnings]
 
   return (
     <div className="flex flex-col">
@@ -106,20 +119,37 @@ export function StatsPanel() {
             label="Coverage"
             value={coverage !== null ? `${coverage.toFixed(1)} %` : '—'}
           />
-          <Row label="Burn length" value="—" />
-          <Row label="Estimated time" value="—" />
-          <Row label="G-code size" value="—" />
+          <Row
+            label="Segments"
+            value={stats ? stats.rasterSegments.toLocaleString() : '—'}
+          />
+          <Row
+            label="Burn length"
+            value={stats ? `${Math.round(stats.burnLengthMm).toLocaleString()} mm` : '—'}
+          />
+          <Row
+            label="Travel length"
+            value={stats ? `${Math.round(stats.travelLengthMm).toLocaleString()} mm` : '—'}
+          />
+          <Row
+            label="Estimated time"
+            value={stats ? formatDuration(stats.estimatedSeconds) : '—'}
+          />
+          <Row
+            label="G-code size"
+            value={stats && stats.gcodeBytes > 0 ? formatBytes(stats.gcodeBytes) : '—'}
+          />
         </div>
 
         <div>
           <p className="mb-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-ink-400">
             Readiness
           </p>
-          {warnings.length === 0 ? (
-            <Note>Settings look ready. Check the preview, then export once Phase 2 lands.</Note>
+          {warningList.length === 0 ? (
+            <Note>Settings look ready. Verify the burn preview, then export and dry-run on scrap.</Note>
           ) : (
             <ul className="space-y-1.5">
-              {warnings.map((warning) => (
+              {warningList.map((warning) => (
                 <li key={warning}>
                   <Note tone={warning.startsWith('No image') ? 'info' : 'warn'}>{warning}</Note>
                 </li>
@@ -131,21 +161,29 @@ export function StatsPanel() {
         <div className="rounded-xl border border-white/5 bg-ink-850 p-3">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-medium text-ink-200">G-code export</p>
-            <span className="rounded-full bg-ink-800 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-ink-400">
-              Phase 2
+            <span
+              className={`rounded-full px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider ${
+                canExport ? 'bg-vector-500/10 text-vector-500' : 'bg-ink-800 text-ink-400'
+              }`}
+            >
+              {canExport ? 'ready' : 'waiting'}
             </span>
           </div>
-          <p className="mt-1 text-[10px] leading-relaxed text-ink-500">
-            Run-length toolpaths, per-flavor serialization and the time estimate land next.
+          <p className="mt-1 break-all font-mono text-[10px] leading-relaxed text-ink-500">
+            {filename}
           </p>
           <button
             type="button"
-            disabled
-            title="G-code export arrives in Phase 2"
-            className="mt-2.5 w-full rounded-lg bg-ink-700 px-3 py-1.5 text-[11px] font-semibold text-ink-400 disabled:cursor-not-allowed"
+            onClick={exportGcode}
+            disabled={!canExport}
+            title={canExport ? `Download ${filename}` : 'Waiting for the slicer to finish'}
+            className="mt-2.5 w-full rounded-lg bg-laser-500 px-3 py-1.5 text-[11px] font-semibold text-ink-950 transition hover:bg-laser-400 disabled:cursor-not-allowed disabled:bg-ink-700 disabled:text-ink-400"
           >
             Export .gcode
           </button>
+          <p className="mt-1.5 text-[10px] leading-relaxed text-ink-500">
+            Always dry-run a new file with the laser disconnected or the power at zero.
+          </p>
         </div>
 
         <p className="font-mono text-[9px] leading-relaxed text-ink-500">

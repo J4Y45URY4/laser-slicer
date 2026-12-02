@@ -69,10 +69,10 @@ laser-slicer/
 │  │  ├─ adjust.ts              # brightness/contrast/gamma
 │  │  ├─ dither.ts              # 5 raster modes
 │  │  ├─ preview.ts             # RGBA <-> luminance, burn preview encoding
-│  │  ├─ raster.ts              # grid → run-length segments (Phase 2)
+│  │  ├─ raster.ts              # grid → run-length segments
 │  │  ├─ trace.ts               # marching squares + RDP (Phase 3)
-│  │  ├─ gcode.ts               # flavor serializers + header/footer (Phase 2)
-│  │  ├─ estimate.ts            # time/length/size stats (Phase 2)
+│  │  ├─ gcode.ts               # flavor serializers + header/footer
+│  │  ├─ estimate.ts            # time/length/size stats
 │  │  └─ __fixtures__/          # golden G-code + test images
 │  ├─ demo/
 │  │  └─ generateTestCard.ts    # canvas-generated demo image
@@ -112,6 +112,7 @@ laser-slicer/
 - Origin: **front-left** of the bed, X right, Y back, Z up.
 - Bed: 0..`bed.widthMm` × 0..`bed.heightMm`.
 - Image `v` is bottom-up; source image rows are top-down. Flip explicitly at sample time: `srcY = (1 - v) * srcH`.
+- The dithered grid keeps image row `0` at the **top**. `buildRasterPath` maps row 0 to the high-Y edge of the placement rect (`rect.y0 + rect.heightMm`). Do not reverse this mapping: it is what keeps the preview and the G-code the same way up.
 - Preview canvas must map mm → canvas px with a single transform used for *all* layers, so the preview can never disagree with the output.
 
 ---

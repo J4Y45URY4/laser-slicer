@@ -38,7 +38,7 @@ export default function App() {
           <MachinePanel />
           <div className="px-4 py-4">
             <p className="font-mono text-[9px] leading-relaxed text-ink-500">
-              LaserSlicer v0.1 · runs fully offline
+              LaserSlicer v0.2 · runs fully offline
               <br />
               No images leave this device.
             </p>

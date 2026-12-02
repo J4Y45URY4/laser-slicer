@@ -1,4 +1,5 @@
 import { FLAVOR_INFO } from '@/lib/defaults'
+import { useExportGcode } from '@/hooks/useExportGcode'
 import { useSlicerStore } from '@/store/useSlicerStore'
 
 export function TopBar() {
@@ -6,6 +7,7 @@ export function TopBar() {
   const bedWidth = useSlicerStore((state) => state.settings.bed.widthMm)
   const bedHeight = useSlicerStore((state) => state.settings.bed.heightMm)
   const info = FLAVOR_INFO[flavor]
+  const { canExport, exportGcode, filename } = useExportGcode()
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 bg-ink-900/80 px-4 backdrop-blur">
@@ -39,13 +41,14 @@ export function TopBar() {
 
       <div className="ml-auto flex items-center gap-2">
         <span className="hidden font-mono text-[10px] uppercase tracking-wider text-ink-500 md:inline">
-          Preview only
+          Runs offline
         </span>
         <button
           type="button"
-          disabled
-          title="G-code export arrives in Phase 2"
-          className="rounded-lg bg-laser-500 px-3 py-1.5 text-[11px] font-semibold text-ink-950 shadow-[0_0_20px_-6px_rgba(255,176,32,0.7)] transition disabled:cursor-not-allowed disabled:bg-ink-700 disabled:text-ink-400 disabled:shadow-none"
+          onClick={exportGcode}
+          disabled={!canExport}
+          title={canExport ? `Download ${filename}` : 'Waiting for the slicer to finish'}
+          className="rounded-lg bg-laser-500 px-3 py-1.5 text-[11px] font-semibold text-ink-950 shadow-[0_0_20px_-6px_rgba(255,176,32,0.7)] transition hover:bg-laser-400 disabled:cursor-not-allowed disabled:bg-ink-700 disabled:text-ink-400 disabled:shadow-none"
         >
           Export .gcode
         </button>

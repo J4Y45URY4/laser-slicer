@@ -115,6 +115,7 @@ export const DEFAULT_SETTINGS: SliceSettings = {
     maxFeedMmMin: 6000,
     homeXY: true,
     homeZ: false,
+    moveToFocusZ: false,
     focusZMm: 0,
     laserMode: 'M3',
   },

@@ -33,6 +33,8 @@ export function useSlicer(): void {
           bounds: message.bounds,
           stats: message.stats,
         })
+      } else if (message.type === 'gcode') {
+        runtime.setGcode(message.gcode, message.stats)
       } else if (message.type === 'error') {
         runtime.setError(message.message)
       }
@@ -73,7 +75,13 @@ export function useSlicer(): void {
             bitmap.close()
             return
           }
-          const request: WorkerRequest = { type: 'slice', jobId, image: bitmap, settings }
+          const request: WorkerRequest = {
+            type: 'slice',
+            jobId,
+            image: bitmap,
+            sourceName: image.name,
+            settings,
+          }
           worker.postMessage(request, [bitmap])
         })
         .catch((error: unknown) => {

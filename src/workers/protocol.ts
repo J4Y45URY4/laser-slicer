@@ -4,6 +4,8 @@ export interface SliceRequest {
   type: 'slice'
   jobId: number
   image: ImageBitmap
+  /** Original file name, used in the G-code header and export filename. */
+  sourceName: string
   settings: SliceSettings
 }
 
