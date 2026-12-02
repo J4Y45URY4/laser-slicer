@@ -1,0 +1,88 @@
+# LaserSlicer
+
+Browser-only image → laser G-code slicer for a **Creality Ender 3 (220 × 220 mm)** with a diode laser wired to the part-cooling fan port.
+
+Drop a photo, tune the engraving, trace cut paths, preview on the bed, and export a `.gcode` file for the SD card. Everything runs locally in the browser — no uploads, no accounts, no backend.
+
+> **Status: Phase 0 — scaffold + live bed preview.** Image import, placement, tone controls and machine settings work. The slicing engine and export button arrive in Phase 1–2. See `IMPLEMENTATION_PLAN.md`.
+
+---
+
+## Quick start
+
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # typecheck + production build
+npm run test     # unit tests
+npm run lint
+```
+
+Node 20.19+ or 22.12+ (developed on Node 23.2).
+
+---
+
+## Hardware assumptions
+
+- Ender 3 / Ender 3 Pro, 220 × 220 mm bed, front-left origin.
+- Diode laser with a **TTL/PWM control input**.
+- Control signal on the **part-cooling fan port**; output uses `M106 S0-255` / `M107`.
+- Laser power comes from its own supply/connector — the fan port is used as the control signal, not as the laser's power source, unless your kit explicitly supports it.
+- Unplug the part-cooling fan from that port while the laser is connected.
+- Z is **not homed by default**: a carriage-mounted laser can crash into the bed during `G28 Z`.
+
+If you flashed Marlin with `LASER_FEATURE`, switch the output flavor to **Marlin laser** (`M3`/`M5`). GRBL controllers use the **GRBL** flavor (`S0-1000`).
+
+---
+
+## Safety
+
+- Wear laser-rated goggles matched to your wavelength.
+- Enclose or ventilate the work area; laser cutting produces fumes.
+- Never leave the machine unattended while the laser can fire.
+- Test on scrap at low power before burning a real piece.
+- Confirm the beam is **off during travel moves** on your first run.
+
+This tool generates G-code only. You are responsible for verifying it before running it on hardware.
+
+---
+
+## What works today
+
+| Area | State |
+| --- | --- |
+| Image import (local decode) | ✅ |
+| Placement: width, offsets, anchor, rotation | ✅ |
+| Bed preview with 10/50 mm grid and scale bar | ✅ |
+| Raster settings: 5 modes, pitch, spacing, power, feed, tone | ✅ settings only |
+| Cut settings: threshold, passes, power, feed | ✅ settings only |
+| Machine settings: flavor, S-max, feeds, Z, homing | ✅ settings only |
+| Dithering + raster toolpath | ⏳ Phase 1 |
+| G-code serialization + export | ⏳ Phase 2 |
+| Marching-squares cut tracing | ⏳ Phase 3 |
+| Head simulation, presets, PWA | ⏳ Phase 4–5 |
+
+---
+
+## Architecture
+
+```
+React UI ── Zustand store ──► Web Worker (decode → resample → dither → trace → serialize)
+   │                              │
+   └──── preview canvas ◄─────────┘
+```
+
+- `src/lib` — pure, deterministic domain logic (unit tested).
+- `src/workers` — the only place that touches pixels; communicates via a typed message protocol.
+- `src/components` — UI primitives, panels, preview renderer, output panels.
+- No network calls at runtime.
+
+Full details: `IMPLEMENTATION_PLAN.md`. Contributor/agent rules: `AGENTS.md`.
+
+---
+
+## Toolchain notes
+
+- Vite 7 + Vitest 3 are pinned for Node 23 compatibility.
+- React Fast Refresh uses `@vitejs/plugin-react-swc` (SWC) instead of the Babel-based plugin.
+- Tailwind CSS v4 via `@tailwindcss/vite`.
