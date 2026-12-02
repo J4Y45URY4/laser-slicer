@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { SafetyBanner } from './components/layout/SafetyBanner'
 import { TopBar } from './components/layout/TopBar'
 import { GcodePanel } from './components/output/GcodePanel'
@@ -8,8 +9,21 @@ import { MachinePanel } from './components/panels/MachinePanel'
 import { PlacementPanel } from './components/panels/PlacementPanel'
 import { RasterPanel } from './components/panels/RasterPanel'
 import { PreviewStage } from './components/preview/PreviewStage'
+import { useSlicer } from './hooks/useSlicer'
+import { useSlicerStore } from './store/useSlicerStore'
 
 export default function App() {
+  useSlicer()
+
+  useEffect(() => {
+    // Shareable demo: /?demo=1 loads the generated test card on first paint.
+    if (new URLSearchParams(window.location.search).has('demo')) {
+      if (!useSlicerStore.getState().image) {
+        useSlicerStore.getState().loadDemoImage()
+      }
+    }
+  }, [])
+
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-ink-950">
       <TopBar />

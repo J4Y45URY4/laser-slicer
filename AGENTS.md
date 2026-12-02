@@ -65,22 +65,26 @@ laser-slicer/
 │  ├─ lib/
 │  │  ├─ types.ts               # all shared domain types
 │  │  ├─ defaults.ts            # default settings + machine presets
-│  │  ├─ image.ts               # decode, rotate, bilinear sample
+│  │  ├─ image.ts               # decode, rotate, bilinear sample (Phase 2)
 │  │  ├─ adjust.ts              # brightness/contrast/gamma
 │  │  ├─ dither.ts              # 5 raster modes
-│  │  ├─ raster.ts              # grid → run-length segments
-│  │  ├─ trace.ts               # marching squares + RDP
-│  │  ├─ gcode.ts               # flavor serializers + header/footer
-│  │  ├─ estimate.ts            # time/length/size stats
+│  │  ├─ preview.ts             # RGBA <-> luminance, burn preview encoding
+│  │  ├─ raster.ts              # grid → run-length segments (Phase 2)
+│  │  ├─ trace.ts               # marching squares + RDP (Phase 3)
+│  │  ├─ gcode.ts               # flavor serializers + header/footer (Phase 2)
+│  │  ├─ estimate.ts            # time/length/size stats (Phase 2)
 │  │  └─ __fixtures__/          # golden G-code + test images
+│  ├─ demo/
+│  │  └─ generateTestCard.ts    # canvas-generated demo image
 │  ├─ workers/
 │  │  ├─ slicer.worker.ts
 │  │  └─ protocol.ts            # request/response discriminated unions
 │  ├─ store/
-│  │  └─ useSlicerStore.ts      # Zustand store + localStorage persistence
+│  │  ├─ useSlicerStore.ts      # settings + source image (persisted settings)
+│  │  └─ useSliceRuntimeStore.ts# preview/status results (in memory)
 │  └─ hooks/
 │     ├─ useSlicer.ts           # worker lifecycle, debounce, cancellation
-│     └─ useCanvasViewport.ts   # zoom/pan math
+│     └─ useCanvasViewport.ts   # zoom/pan math (Phase 4)
 └─ tests/                       # component/integration tests if needed
 ```
 
@@ -185,7 +189,7 @@ Add to `MACHINES` in `lib/defaults.ts` (`name`, `bed`, `maxFeed`, `sMaxHint`). P
 
 ## 10. Testing expectations
 
-- Any change to `lib/dither.ts`, `lib/trace.ts`, `lib/gcode.ts`, `lib/estimate.ts`, or `lib/raster.ts` **requires** a test update.
+- Any change to `lib/adjust.ts`, `lib/dither.ts`, `lib/preview.ts`, `lib/trace.ts`, `lib/gcode.ts`, `lib/estimate.ts`, or `lib/raster.ts` **requires** a test update.
 - Golden G-code tests must compare full output for a tiny fixture (6×6 or 16×16), not snapshots of huge files.
 - Run `npm run test:run && npm run build` before declaring work done.
 - UI tests are optional; if added, use Testing Library and assert on accessible roles/labels.

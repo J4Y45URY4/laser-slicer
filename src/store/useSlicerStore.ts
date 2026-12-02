@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { generateTestCard } from '@/demo/generateTestCard'
 import { DEFAULT_SETTINGS } from '@/lib/defaults'
 import { suggestWidthMm } from '@/lib/placement'
 import type {
@@ -18,6 +19,7 @@ interface SlicerStore {
   imageError: string | null
 
   loadImage: (file: File) => void
+  loadDemoImage: () => void
   clearImage: () => void
   setBed: (patch: Partial<BedSettings>) => void
   setPlacement: (patch: Partial<Placement>) => void
@@ -81,6 +83,18 @@ export const useSlicerStore = create<SlicerStore>()(
         const current = get().image?.url
         if (current) URL.revokeObjectURL(current)
         set({ image: null, imageError: null })
+      },
+
+      loadDemoImage: () => {
+        const canvas = generateTestCard()
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            set({ imageError: 'Could not generate the demo test card.' })
+            return
+          }
+          const file = new File([blob], 'laser-slicer-test-card.png', { type: 'image/png' })
+          get().loadImage(file)
+        }, 'image/png')
       },
 
       setBed: (patch) =>

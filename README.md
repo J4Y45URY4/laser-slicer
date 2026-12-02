@@ -4,7 +4,9 @@ Browser-only image → laser G-code slicer for a **Creality Ender 3 (220 × 220 
 
 Drop a photo, tune the engraving, trace cut paths, preview on the bed, and export a `.gcode` file for the SD card. Everything runs locally in the browser — no uploads, no accounts, no backend.
 
-> **Status: Phase 0 — scaffold + live bed preview.** Image import, placement, tone controls and machine settings work. The slicing engine and export button arrive in Phase 1–2. See `IMPLEMENTATION_PLAN.md`.
+> **Status: Phase 1 — live raster preview.** Image import, placement, tone controls, five dither modes and a real burn preview on the bed all work. G-code export arrives in Phase 2; cut tracing in Phase 3. See `IMPLEMENTATION_PLAN.md`.
+>
+> Try it instantly with the generated test card: **`/?demo=1`** or the **Load demo test card** button.
 
 ---
 
@@ -54,11 +56,11 @@ This tool generates G-code only. You are responsible for verifying it before run
 | Image import (local decode) | ✅ |
 | Placement: width, offsets, anchor, rotation | ✅ |
 | Bed preview with 10/50 mm grid and scale bar | ✅ |
-| Raster settings: 5 modes, pitch, spacing, power, feed, tone | ✅ settings only |
+| Raster settings: 5 modes, pitch, spacing, power, feed, tone | ✅ |
+| Dithering + live burn preview | ✅ Phase 1 |
 | Cut settings: threshold, passes, power, feed | ✅ settings only |
 | Machine settings: flavor, S-max, feeds, Z, homing | ✅ settings only |
-| Dithering + raster toolpath | ⏳ Phase 1 |
-| G-code serialization + export | ⏳ Phase 2 |
+| Raster toolpath + G-code serialization + export | ⏳ Phase 2 |
 | Marching-squares cut tracing | ⏳ Phase 3 |
 | Head simulation, presets, PWA | ⏳ Phase 4–5 |
 
@@ -72,8 +74,9 @@ React UI ── Zustand store ──► Web Worker (decode → resample → dith
    └──── preview canvas ◄─────────┘
 ```
 
-- `src/lib` — pure, deterministic domain logic (unit tested).
-- `src/workers` — the only place that touches pixels; communicates via a typed message protocol.
+- `src/lib` — pure, deterministic domain logic (unit tested): tone mapping, dithering, preview encoding, placement.
+- `src/workers` — the only place that touches pixels; decodes, resamples, dithers and posts the preview.
+- `src/demo` — canvas-generated test card (DOM-dependent).
 - `src/components` — UI primitives, panels, preview renderer, output panels.
 - No network calls at runtime.
 

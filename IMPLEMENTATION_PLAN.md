@@ -2,6 +2,7 @@
 
 **Status:** Draft v1 · **Target machine:** Creality Ender 3 / Ender 3 Pro (220 × 220 mm) with a diode laser on the part-cooling fan port
 **Product:** A browser-only web app that converts a raster image into laser G-code (engrave + cut), with live preview, time estimate and `.gcode` export.
+**Progress:** Phase 0 ✅ scaffold · Phase 1 ✅ raster preview · Phase 2 ⏳ G-code engine
 
 ---
 
@@ -219,6 +220,8 @@ For each cell `(col, row)`:
 - note `v` is bottom-up on the bed, so `srcY = (1 - v) * srcH`,
 - bilinear sample → linear luminance `0.2126R + 0.7152G + 0.0722B`,
 - apply brightness → contrast → gamma → invert.
+
+> **Implementation note (Phase 1):** the worker paints the rotated source into an `OffscreenCanvas` sized `cols × rows` with high-quality smoothing, then reads the pixels. This is equivalent to a box/bilinear resample for these downscale factors and lets the browser do the heavy filtering. Luminance is extracted from that RGBA buffer instead of sampling source pixels in a JS loop.
 
 Memory guard: reject grids above 16 M cells with a message telling the user to increase spacing.
 

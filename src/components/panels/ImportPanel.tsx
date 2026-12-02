@@ -8,6 +8,7 @@ export function ImportPanel() {
   const image = useSlicerStore((state) => state.image)
   const imageError = useSlicerStore((state) => state.imageError)
   const loadImage = useSlicerStore((state) => state.loadImage)
+  const loadDemoImage = useSlicerStore((state) => state.loadDemoImage)
   const clearImage = useSlicerStore((state) => state.clearImage)
 
   const inputRef = useRef<HTMLInputElement>(null)
@@ -77,44 +78,53 @@ export function ImportPanel() {
           </p>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          onDragOver={(event) => {
-            event.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(event) => {
-            event.preventDefault()
-            setDragging(false)
-            accept(event.dataTransfer.files)
-          }}
-          className={`flex w-full flex-col items-center gap-2 rounded-xl border border-dashed px-4 py-7 transition ${
-            dragging
-              ? 'border-laser-500/60 bg-laser-500/[0.07]'
-              : 'border-white/10 bg-ink-850/50 hover:border-laser-500/40 hover:bg-ink-850'
-          }`}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className="size-6 text-laser-500/80"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            aria-hidden="true"
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            onDragOver={(event) => {
+              event.preventDefault()
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault()
+              setDragging(false)
+              accept(event.dataTransfer.files)
+            }}
+            className={`flex w-full flex-col items-center gap-2 rounded-xl border border-dashed px-4 py-7 transition ${
+              dragging
+                ? 'border-laser-500/60 bg-laser-500/[0.07]'
+                : 'border-white/10 bg-ink-850/50 hover:border-laser-500/40 hover:bg-ink-850'
+            }`}
           >
-            <rect x="3" y="4" width="18" height="16" rx="2.5" />
-            <circle cx="8.5" cy="9.5" r="1.6" />
-            <path d="M4 17l4.5-4.5 3.5 3 3-2.5L20 17" strokeLinejoin="round" />
-          </svg>
-          <span className="text-[12px] font-medium text-ink-200">
-            Drop an image or click to browse
-          </span>
-          <span className="font-mono text-[10px] text-ink-500">
-            PNG · JPG · WebP · BMP · stays on device
-          </span>
-        </button>
+            <svg
+              viewBox="0 0 24 24"
+              className="size-6 text-laser-500/80"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="2.5" />
+              <circle cx="8.5" cy="9.5" r="1.6" />
+              <path d="M4 17l4.5-4.5 3.5 3 3-2.5L20 17" strokeLinejoin="round" />
+            </svg>
+            <span className="text-[12px] font-medium text-ink-200">
+              Drop an image or click to browse
+            </span>
+            <span className="font-mono text-[10px] text-ink-500">
+              PNG · JPG · WebP · BMP · stays on device
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={loadDemoImage}
+            className="w-full rounded-md border border-white/5 bg-ink-850 px-3 py-1.5 text-[10px] font-medium text-ink-300 transition hover:border-laser-500/30 hover:bg-ink-800 hover:text-laser-400"
+          >
+            Load demo test card
+          </button>
+        </div>
       )}
 
       {imageError && <Note tone="danger">{imageError}</Note>}

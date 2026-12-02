@@ -11,6 +11,10 @@ export interface BedSceneOptions {
   bedHeightMm: number
   rect: PlacementRect | null
   overflow: boolean
+  /** Optional burn preview drawn inside the placement rectangle. */
+  raster?: CanvasImageSource | null
+  /** Cut contours in bed-space millimetres: [x0, y0, x1, y1, ...]. */
+  contours?: ReadonlyArray<Float32Array>
 }
 
 const MONO = '"JetBrains Mono", ui-monospace, Consolas, monospace'
@@ -160,6 +164,30 @@ export function drawBedScene(
 
     ctx.fillStyle = overflow ? 'rgba(248,113,113,0.09)' : 'rgba(255,176,32,0.06)'
     ctx.fillRect(left, top, w, h)
+
+    if (options.raster) {
+      ctx.save()
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(options.raster, left, top, w, h)
+      ctx.restore()
+    }
+
+    if (options.contours && options.contours.length > 0) {
+      ctx.save()
+      ctx.strokeStyle = 'rgba(45,212,191,0.9)'
+      ctx.lineWidth = 1.25
+      for (const contour of options.contours) {
+        ctx.beginPath()
+        for (let i = 0; i + 1 < contour.length; i += 2) {
+          const [px, py] = bedToScreen(view, bedHeightMm, contour[i], contour[i + 1])
+          if (i === 0) ctx.moveTo(px, py)
+          else ctx.lineTo(px, py)
+        }
+        ctx.closePath()
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
 
     ctx.setLineDash([6, 4])
     ctx.strokeStyle = stroke

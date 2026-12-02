@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { placementOverflow, resolvePlacement } from '@/lib/placement'
 import { useSlicerStore } from '@/store/useSlicerStore'
+import { useSliceRuntimeStore } from '@/store/useSliceRuntimeStore'
 import { drawBedScene } from './render'
 
 function layerChipClass(active: boolean): string {
@@ -11,11 +12,26 @@ function layerChipClass(active: boolean): string {
   }`
 }
 
+function statusStyle(status: string): { dot: string; text: string } {
+  switch (status) {
+    case 'slicing':
+      return { dot: 'bg-laser-500 animate-pulse', text: 'slicing' }
+    case 'ready':
+      return { dot: 'bg-vector-500', text: 'live' }
+    case 'error':
+      return { dot: 'bg-danger-500', text: 'error' }
+    default:
+      return { dot: 'bg-ink-500', text: 'idle' }
+  }
+}
+
 export function PreviewStage() {
   const settings = useSlicerStore((state) => state.settings)
   const image = useSlicerStore((state) => state.image)
   const setRaster = useSlicerStore((state) => state.setRaster)
   const setCut = useSlicerStore((state) => state.setCut)
+  const rasterImage = useSliceRuntimeStore((state) => state.raster)
+  const status = useSliceRuntimeStore((state) => state.status)
 
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -23,6 +39,7 @@ export function PreviewStage() {
 
   const rect = resolvePlacement(settings.bed, settings.placement, image)
   const overflow = placementOverflow(rect, settings.bed)
+  const badge = statusStyle(status)
 
   useLayoutEffect(() => {
     const element = wrapRef.current
@@ -50,14 +67,27 @@ export function PreviewStage() {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    let rasterSource: HTMLCanvasElement | null = null
+    if (rasterImage && rasterImage.width > 0 && rasterImage.height > 0) {
+      const offscreen = document.createElement('canvas')
+      offscreen.width = rasterImage.width
+      offscreen.height = rasterImage.height
+      const offscreenCtx = offscreen.getContext('2d')
+      if (offscreenCtx) {
+        offscreenCtx.putImageData(rasterImage, 0, 0)
+        rasterSource = offscreen
+      }
+    }
+
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     drawBedScene(ctx, size.width, size.height, {
       bedWidthMm: settings.bed.widthMm,
       bedHeightMm: settings.bed.heightMm,
       rect,
       overflow: overflow !== null,
+      raster: rasterSource,
     })
-  }, [size, settings.bed, rect, overflow])
+  }, [size, settings.bed, rect, overflow, rasterImage])
 
   return (
     <div
@@ -75,12 +105,14 @@ export function PreviewStage() {
         </span>
       </div>
 
-      <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-1.5 rounded-full bg-ink-850/90 px-2 py-1 ring-1 ring-white/10">
-        <span
-          className={`size-1.5 rounded-full ${image ? 'bg-laser-500' : 'bg-ink-500'}`}
-          aria-hidden="true"
-        />
-        <span className="font-mono text-[10px] text-ink-300">
+      <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-2">
+        <span className="flex items-center gap-1.5 rounded-full bg-ink-850/90 px-2 py-1 ring-1 ring-white/10">
+          <span className={`size-1.5 rounded-full ${badge.dot}`} aria-hidden="true" />
+          <span className="font-mono text-[10px] uppercase tracking-wide text-ink-300">
+            {badge.text}
+          </span>
+        </span>
+        <span className="rounded-full bg-ink-850/90 px-2 py-1 font-mono text-[10px] text-ink-300 ring-1 ring-white/10">
           {image ? `${image.width} × ${image.height} px` : 'no image'}
         </span>
       </div>
@@ -105,6 +137,16 @@ export function PreviewStage() {
           Cut
         </button>
       </div>
+
+      <span role="status" aria-live="polite" className="sr-only">
+        {status === 'slicing'
+          ? 'Generating burn preview'
+          : status === 'ready'
+            ? 'Burn preview ready'
+            : status === 'error'
+              ? 'Burn preview failed'
+              : 'No preview'}
+      </span>
 
       {!image && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center p-6">
