@@ -4,7 +4,7 @@ Browser-only image → laser G-code slicer for a **Creality Ender 3 (220 × 220 
 
 Drop a photo, tune the engraving, trace cut paths, preview on the bed, and export a `.gcode` file for the SD card. Everything runs locally in the browser — no uploads, no accounts, no backend.
 
-> **Status: Phase 2 — real G-code.** Image import, placement, five dither modes, live burn preview, run-length toolpaths, three output flavors and `.gcode` export all work. Cut tracing arrives in Phase 3. See `IMPLEMENTATION_PLAN.md`.
+> **Status: Phase 2 — real G-code.** Image import, placement, five dither modes, live burn preview, run-length toolpaths, three output flavors and `.gcode` export all work. Cut tracing arrives in Phase 3. See [Progress](#progress) for the full roadmap and `IMPLEMENTATION_PLAN.md` for the architecture.
 >
 > Try it instantly with the generated test card: **`/?demo=1`** or the **Load demo test card** button.
 
@@ -64,6 +64,29 @@ This tool generates G-code only. You are responsible for verifying it before run
 | G-code serialization (fan / Marlin / GRBL) + export/copy | ✅ Phase 2 |
 | Marching-squares cut tracing | ⏳ Phase 3 |
 | Head simulation, presets, PWA | ⏳ Phase 4–5 |
+
+---
+
+## Progress
+
+| Phase | Status | Scope |
+| --- | --- | --- |
+| **0 — Scaffold** | ✅ Complete | Vite/React/TS/Tailwind shell, Zustand store + persistence, bed preview, settings panels |
+| **1 — Raster preview** | ✅ Complete | Worker pixel pipeline, tone controls, 5 dither modes, live burn preview, demo test card |
+| **2 — G-code engine** | ✅ Complete | Run-length toolpaths, fan/Marlin/GRBL serialization, stats + ETA, export/copy, golden tests |
+| **3 — Vector cutting** | ⏳ Next | Threshold mask → marching squares → RDP → multi-pass, drawn in the preview and emitted after raster |
+| **4 — Simulation** | ⏳ Planned | Play the head over the bed, validate the ETA against a dry run, finish machine warnings |
+| **5 — Polish** | ⏳ Planned | Job presets, mobile layout/tabs, accessibility sweep, installable PWA |
+| **6 — Release** | ⏳ Planned | Manual machine checklist, GitHub Pages workflow, signed-off hosted build |
+
+### Still to build
+
+- **Phase 3 — cutting.** The Cut panel is settings-only today. Enabling it currently warns that cut paths are not emitted; the G-code header says `raster only in v0.2`. This is the next milestone.
+- **Phase 4 — simulation.** Z/focus, homing, power scale and feed clamping already exist as settings. Missing: head simulation and validating the time estimate against a measured dry run.
+- **Phase 5 — polish.** Settings persistence and bed presets are already in place. Missing: job/source presets, a dedicated mobile workflow, a full a11y pass, and the PWA manifest/service worker.
+- **Phase 6 — release.** Hardware dry-run checklist, deployment workflow, and a final hosted-build verification.
+
+Already in place ahead of schedule: local settings persistence, bed presets, three output flavors, Z/focus/homing controls, power scale, feed clamping, and golden G-code regression tests.
 
 ---
 
