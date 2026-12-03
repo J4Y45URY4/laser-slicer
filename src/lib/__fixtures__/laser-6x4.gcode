@@ -1,10 +1,10 @@
-; LaserSlicer v0.2 - Ender 3 laser
+; LaserSlicer v0.3 - Ender 3 laser
 ; source: fixture.png (6x4 px)
 ; bed: 220.0 x 220.0 mm
 ; flavor: Marlin laser (M3/M5)
 ; raster: floyd | pitch 0.15 mm | spacing 0.15 mm | 3000 mm/min | 60%
 ; cut: off
-; segments: 3 | burn 11.0 mm | travel 29.5 mm
+; segments: 3 | contours: 0 | burn 11.0 mm | travel 29.5 mm
 ; estimated: 1s
 ; verify this file on scrap before running it on hardware
 G21

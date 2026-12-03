@@ -18,6 +18,7 @@ const STATS: SliceStats = {
   rasterSegments: 3,
   cutContours: 0,
   cutPoints: 0,
+  cutLengthMm: 0,
   burnLengthMm: 11,
   travelLengthMm: 29.54,
   estimatedSeconds: 1.4154,
@@ -37,6 +38,11 @@ function golden(flavor: Flavor): string {
   return readFileSync(path, 'utf8').replace(/\r\n/g, '\n')
 }
 
+function fixture(name: string): string {
+  const path = fileURLToPath(new URL(`./__fixtures__/${name}.gcode`, import.meta.url))
+  return readFileSync(path, 'utf8').replace(/\r\n/g, '\n')
+}
+
 describe('golden G-code (6x4 fixture)', () => {
   for (const flavor of ['fan', 'laser', 'grbl'] as const) {
     it(`matches the ${flavor} fixture exactly`, () => {
@@ -49,4 +55,29 @@ describe('golden G-code (6x4 fixture)', () => {
       expect(gcode).toBe(golden(flavor))
     })
   }
+
+  it('matches the fan square-cut fixture exactly', () => {
+    const settings = settingsFor('fan')
+    settings.cut.enabled = true
+    settings.cut.passes = 2
+    settings.cut.powerPct = 50
+    settings.cut.feedMmMin = 500
+
+    const gcode = buildGcode({
+      settings,
+      source: { name: 'square.png', width: 6, height: 4 },
+      segments: SEGMENTS,
+      contours: [Float32Array.from([10, 10, 14, 10, 14, 14, 10, 14])],
+      stats: {
+        ...STATS,
+        cutContours: 1,
+        cutPoints: 4,
+        cutLengthMm: 32,
+        burnLengthMm: 43,
+        travelLengthMm: 34.59,
+        estimatedSeconds: 5.9,
+      },
+    })
+    expect(gcode).toBe(fixture('fan-square-cut'))
+  })
 })

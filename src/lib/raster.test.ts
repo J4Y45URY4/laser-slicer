@@ -91,6 +91,19 @@ describe('buildRasterPath', () => {
     expect(path.travelLengthMm).toBeCloseTo(0.5 + Math.hypot(2, 0.5))
   })
 
+  it('can leave the head at the last run for a following cut block', () => {
+    const path = buildRasterPath(
+      Uint8Array.from([1, 1]),
+      2,
+      1,
+      { x0: 0, y0: 0, widthMm: 2, heightMm: 1 },
+      options({ returnToOrigin: false }),
+    )
+    expect(path.travelLengthMm).toBeCloseTo(0.5)
+    expect(path.endX).toBeCloseTo(2)
+    expect(path.endY).toBeCloseTo(0.5)
+  })
+
   it('returns an empty path for an empty grid', () => {
     const path = buildRasterPath(new Uint8Array(0), 0, 0, RECT, options())
     expect(path.segments).toEqual([])

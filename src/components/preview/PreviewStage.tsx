@@ -31,6 +31,7 @@ export function PreviewStage() {
   const setRaster = useSlicerStore((state) => state.setRaster)
   const setCut = useSlicerStore((state) => state.setCut)
   const rasterImage = useSliceRuntimeStore((state) => state.raster)
+  const contours = useSliceRuntimeStore((state) => state.contours)
   const status = useSliceRuntimeStore((state) => state.status)
 
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -86,8 +87,9 @@ export function PreviewStage() {
       rect,
       overflow: overflow !== null,
       raster: rasterSource,
+      contours,
     })
-  }, [size, settings.bed, rect, overflow, rasterImage])
+  }, [size, settings.bed, rect, overflow, rasterImage, contours])
 
   return (
     <div
@@ -140,11 +142,11 @@ export function PreviewStage() {
 
       <span role="status" aria-live="polite" className="sr-only">
         {status === 'slicing'
-          ? 'Generating burn preview'
+          ? 'Generating preview'
           : status === 'ready'
-            ? 'Burn preview ready'
+            ? 'Preview ready'
             : status === 'error'
-              ? 'Burn preview failed'
+              ? 'Preview failed'
               : 'No preview'}
       </span>
 

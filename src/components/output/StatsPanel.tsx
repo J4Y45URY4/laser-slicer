@@ -71,6 +71,9 @@ export function StatsPanel() {
   if (settings.machine.moveToFocusZ && settings.machine.focusZMm <= 0) {
     warnings.add('Focus Z is 0, so no Z move will be emitted.')
   }
+  if (settings.cut.enabled && settings.cut.liftZMm > 0 && settings.machine.focusZMm <= 0) {
+    warnings.add('Cut Z hop needs a focus height above 0; hops are skipped.')
+  }
   if (!settings.raster.enabled && !settings.cut.enabled) {
     warnings.add('Raster and cut are both off; the job would be empty.')
   }
@@ -123,6 +126,22 @@ export function StatsPanel() {
             label="Segments"
             value={stats ? stats.rasterSegments.toLocaleString() : '—'}
           />
+          {settings.cut.enabled && (
+            <>
+              <Row
+                label="Cut contours"
+                value={stats ? stats.cutContours.toLocaleString() : '—'}
+              />
+              <Row
+                label="Cut points"
+                value={stats ? stats.cutPoints.toLocaleString() : '—'}
+              />
+              <Row
+                label="Cut length"
+                value={stats ? `${Math.round(stats.cutLengthMm).toLocaleString()} mm` : '—'}
+              />
+            </>
+          )}
           <Row
             label="Burn length"
             value={stats ? `${Math.round(stats.burnLengthMm).toLocaleString()} mm` : '—'}
@@ -195,7 +214,9 @@ export function StatsPanel() {
           · S-max {settings.machine.sMax}
           <br />
           {settings.raster.enabled ? `${settings.raster.feedMmMin} mm/min raster` : 'raster off'}
-          {settings.cut.enabled ? ` · ${settings.cut.feedMmMin} mm/min cut` : ' · cut off'}
+          {settings.cut.enabled
+            ? ` · ${settings.cut.feedMmMin} mm/min cut × ${settings.cut.passes}`
+            : ' · cut off'}
         </p>
       </div>
     </div>

@@ -113,6 +113,8 @@ export interface SliceStats {
   rasterSegments: number
   cutContours: number
   cutPoints: number
+  /** Total cut perimeter across all passes, in millimetres. */
+  cutLengthMm: number
   burnLengthMm: number
   travelLengthMm: number
   estimatedSeconds: number

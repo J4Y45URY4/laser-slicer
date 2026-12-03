@@ -1,4 +1,5 @@
 import { useSlicerStore } from '@/store/useSlicerStore'
+import { useSliceRuntimeStore } from '@/store/useSliceRuntimeStore'
 import { Field } from '../ui/Field'
 import { Note } from '../ui/Note'
 import { NumberInput } from '../ui/NumberInput'
@@ -8,14 +9,23 @@ import { Toggle } from '../ui/Toggle'
 
 export function CutPanel() {
   const cut = useSlicerStore((state) => state.settings.cut)
+  const focusZMm = useSlicerStore((state) => state.settings.machine.focusZMm)
+  const image = useSlicerStore((state) => state.image)
   const setCut = useSlicerStore((state) => state.setCut)
+  const status = useSliceRuntimeStore((state) => state.status)
+  const stats = useSliceRuntimeStore((state) => state.stats)
+  const slicing = status === 'slicing'
 
   return (
     <Section
       step={4}
       title="Cut"
       subtitle={
-        cut.enabled ? `Threshold ${cut.threshold} · ${cut.passes} passes` : 'Path tracing off'
+        cut.enabled
+          ? slicing
+            ? `Threshold ${cut.threshold} · tracing…`
+            : `Threshold ${cut.threshold} · ${stats?.cutContours ?? 0} contours`
+          : 'Path tracing off'
       }
       badge={
         <span
@@ -112,6 +122,30 @@ export function CutPanel() {
           unit="mm"
         />
       </Field>
+
+      {cut.liftZMm > 0 && focusZMm <= 0 && (
+        <Note tone="warn">
+          Z hop needs a focus height. Set Focus Z in the Machine panel, or hops are skipped.
+        </Note>
+      )}
+
+      {cut.enabled && (
+        <Note tone={image && !slicing && stats && stats.cutContours === 0 ? 'warn' : 'info'}>
+          {!image
+            ? 'Load an image to trace cut paths.'
+            : slicing
+              ? 'Tracing cut contours…'
+              : !stats
+                ? 'Contours update after the next slice.'
+                : stats.cutContours > 0
+                  ? `${stats.cutContours.toLocaleString()} contours · ${stats.cutPoints.toLocaleString()} points · ${Math.round(
+                      stats.cutLengthMm,
+                    ).toLocaleString()} mm across ${cut.passes} pass${
+                      cut.passes === 1 ? '' : 'es'
+                    }.`
+                  : 'No contours at this threshold. Lower it to include more of the image.'}
+        </Note>
+      )}
 
       <Note>
         Passes run one after another. Air assist and a focus test are strongly recommended before

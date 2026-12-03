@@ -22,12 +22,20 @@ export interface RasterPathOptions {
   powerPct: number
   minPowerPct: number
   serpentine: boolean
+  /**
+   * Include the final park move back to the origin in `travelLengthMm`.
+   * Set false when a cut block follows and will supply its own travel.
+   */
+  returnToOrigin?: boolean
 }
 
 export interface RasterPath {
   segments: RasterSegment[]
   burnLengthMm: number
   travelLengthMm: number
+  /** Position after the last burn run, in bed millimetres. */
+  endX: number
+  endY: number
 }
 
 /**
@@ -139,7 +147,11 @@ export function buildRasterPath(
     cursorY = segment.y
   }
 
-  travelLengthMm += Math.hypot(cursorX, cursorY)
+  if (options.returnToOrigin !== false) {
+    travelLengthMm += Math.hypot(cursorX, cursorY)
+    cursorX = 0
+    cursorY = 0
+  }
 
-  return { segments, burnLengthMm, travelLengthMm }
+  return { segments, burnLengthMm, travelLengthMm, endX: cursorX, endY: cursorY }
 }
