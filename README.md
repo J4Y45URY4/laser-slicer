@@ -69,24 +69,126 @@ This tool generates G-code only. You are responsible for verifying it before run
 
 ## Progress
 
-| Phase | Status | Scope |
+| Phase | Status | Commit |
 | --- | --- | --- |
-| **0 — Scaffold** | ✅ Complete | Vite/React/TS/Tailwind shell, Zustand store + persistence, bed preview, settings panels |
-| **1 — Raster preview** | ✅ Complete | Worker pixel pipeline, tone controls, 5 dither modes, live burn preview, demo test card |
-| **2 — G-code engine** | ✅ Complete | Run-length toolpaths, fan/Marlin/GRBL serialization, stats + ETA, export/copy, golden tests |
-| **3 — Vector cutting** | ⏳ Next | Threshold mask → marching squares → RDP → multi-pass, drawn in the preview and emitted after raster |
-| **4 — Simulation** | ⏳ Planned | Play the head over the bed, validate the ETA against a dry run, finish machine warnings |
-| **5 — Polish** | ⏳ Planned | Job presets, mobile layout/tabs, accessibility sweep, installable PWA |
-| **6 — Release** | ⏳ Planned | Manual machine checklist, GitHub Pages workflow, signed-off hosted build |
+| **0 — Scaffold** | ✅ Complete | `0676b64` |
+| **1 — Raster preview** | ✅ Complete | `81585e2` |
+| **2 — G-code engine** | ✅ Complete | `871e839` |
+| **3 — Vector cutting** | ⏳ Next | — |
+| **4 — Simulation** | ⏳ Planned | — |
+| **5 — Polish** | ⏳ Planned | — |
+| **6 — Release** | ⏳ Planned | — |
 
-### Still to build
+### ✅ Phase 0 — Scaffold (`0676b64`)
 
-- **Phase 3 — cutting.** The Cut panel is settings-only today. Enabling it currently warns that cut paths are not emitted; the G-code header says `raster only in v0.2`. This is the next milestone.
-- **Phase 4 — simulation.** Z/focus, homing, power scale and feed clamping already exist as settings. Missing: head simulation and validating the time estimate against a measured dry run.
-- **Phase 5 — polish.** Settings persistence and bed presets are already in place. Missing: job/source presets, a dedicated mobile workflow, a full a11y pass, and the PWA manifest/service worker.
-- **Phase 6 — release.** Hardware dry-run checklist, deployment workflow, and a final hosted-build verification.
+**Delivered**
 
-Already in place ahead of schedule: local settings persistence, bed presets, three output flavors, Z/focus/homing controls, power scale, feed clamping, and golden G-code regression tests.
+- Vite 7 + React + TypeScript (`strict`) + Tailwind v4 dark theme.
+- App shell: top bar, dismissible safety banner, three-column desktop layout, mobile-friendly scrolling.
+- Zustand store with `localStorage` persistence for all settings (image itself is never persisted).
+- Bed preview canvas: 220 × 220 default, 10/50 mm grid, scale bar, front-left origin marker, placement rectangle, out-of-bed overflow warning.
+- Settings panels: **Image**, **Placement** (width, X/Y offsets, centre/front-left anchor, 0/90/180/270° rotation), **Engrave**, **Cut**, **Machine**.
+- Machine panel: bed presets, flavor, S-max, max feed, travel feed, power scale, home X/Y, home Z, focus Z.
+- 18 unit tests; `npm run build` and `npm run lint` clean.
+
+**Key files:** `src/lib/types.ts`, `src/lib/defaults.ts`, `src/lib/placement.ts`, `src/store/useSlicerStore.ts`, `src/components/preview/render.ts`, `src/components/panels/*`.
+
+### ✅ Phase 1 — Raster preview (`81585e2`)
+
+**Delivered**
+
+- Web Worker pipeline: `fetch` blob → `createImageBitmap` → rotated `OffscreenCanvas` resample → RGBA→luminance → brightness/contrast/gamma → dither → RGBA burn preview.
+- Five raster modes: **Floyd–Steinberg**, **Atkinson**, **Ordered (Bayer 8×8)**, **Threshold**, **Grayscale**.
+- Burn preview drawn on the bed at 1:1 cell scaling (nearest-neighbour), aligned with the placement rectangle.
+- Debounced re-slicing (160 ms), stale-job cancellation, 16 M-cell hard guard, 4 M-cell performance warning.
+- Live status chip (`idle` / `slicing` / `live` / `error`) and stats: cells, burn dots, coverage.
+- Generated demo test card via **`/?demo=1`** or the **Load demo test card** button — tonal ramp, radial target, concentric rings, checkerboard, “LASER” text.
+- Rotation verified at 90° (content and bounding box both rotate).
+- 40 unit tests.
+
+**Key files:** `src/workers/slicer.worker.ts`, `src/lib/adjust.ts`, `src/lib/dither.ts`, `src/lib/preview.ts`, `src/hooks/useSlicer.ts`, `src/store/useSliceRuntimeStore.ts`, `src/demo/generateTestCard.ts`.
+
+### ✅ Phase 2 — G-code engine (`871e839`)
+
+**Delivered**
+
+- Run-length toolpaths: consecutive burning cells merge into one move; serpentine rows alternate direction; grid row 0 is mapped to the high-Y edge so output matches the preview.
+- Power mapping: binary dither modes burn at full configured power; grayscale quantizes per level with a configurable minimum-power floor.
+- Three output flavors:
+  - **Fan PWM** — `M106 S0-255` / `M107` (default, stock Ender 3 fan port)
+  - **Marlin laser** — `M3`/`M4` + `S` / `M5`
+  - **GRBL** — `M3`/`M4` + `S0-1000` / `M5`
+- Serializer: comment header (source, bed, mode, feeds, estimate), `G21`/`G90`/`G94`, laser-off setup, optional `G28 X Y`, optional `G28 Z`, opt-in focus-Z move, raster block, park and footer.
+- Safety invariants enforced and unit-tested: laser off before every `G0`, integer `S` clamped to S-max, no Z move unless explicitly enabled and `focusZMm > 0`, non-finite coordinates throw.
+- Real stats: segments, burn length, travel length, estimated time, G-code size, over-32 MB warning.
+- Export: top-bar and output-panel buttons, sanitized filename, clipboard copy, head/tail G-code preview.
+- Golden G-code fixtures for all three flavors (`src/lib/__fixtures__/*-6x4.gcode`).
+- 81 unit tests total; build/lint clean; ~85 KB gzipped.
+
+**Demo card result:** 703,495 cells → **31,492 runs** · 15,421 mm burn · 82,492 mm travel · **2.83 MB** · estimated **2 h 56 min** at 0.15 s per laser toggle.
+
+**Key files:** `src/lib/raster.ts`, `src/lib/gcode.ts`, `src/lib/estimate.ts`, `src/workers/slicer.worker.ts`, `src/hooks/useExportGcode.ts`, `src/export/download.ts`, `src/components/output/StatsPanel.tsx`, `GcodePanel.tsx`.
+
+### ⏳ Phase 3 — Vector cutting (next)
+
+The **Cut** panel is settings-only today; enabling it warns that cut paths are not emitted and the G-code header says `raster only in v0.2`.
+
+**Work items**
+
+1. **Trace module** — threshold the adjusted luminance grid already used by the preview; run marching squares, stitch edge segments into closed contours, orient them consistently.
+2. **Simplify** — Ramer–Douglas–Peucker with the `simplifyMm` tolerance; drop duplicate/collinear points.
+3. **Multi-pass cutting** — repeat each contour `passes` times at the configured cut power and feed.
+4. **Z hop (optional)** — emit lift/plunge moves only when `liftZMm > 0` (default 0 keeps the “never move Z” promise).
+5. **G-code order** — raster block first, then cut block; laser off before every travel; add cut length, contour count and pass time to stats and ETA.
+6. **Preview** — draw cut contours in the vector colour over the burn preview (renderer support already exists).
+7. **Cleanup** — remove the “raster only” warning and header note; update goldens and docs.
+
+**Acceptance:** a circle traces a closed contour within 0.2 mm, no duplicate points, no laser-on travel, passes/power applied, preview matches output.
+
+**Key files:** `src/lib/trace.ts` + tests, `src/workers/slicer.worker.ts`, `src/lib/gcode.ts`, `src/lib/types.ts`, `src/components/preview/PreviewStage.tsx`.
+
+### ⏳ Phase 4 — Simulation
+
+**Already in place:** Z/focus, homing, power scale, feed clamping, out-of-bed and Z warnings.
+
+**Work items**
+
+- Animate a head marker along the full toolpath (raster + cut) with play/pause, scrub, and speed multiplier.
+- Show travel-only passes distinctly so laser-off movement is obvious.
+- Validate the ETA against a measured dry run; make the 0.15 s toggle allowance configurable.
+- Add remaining machine warnings: feed above board limits, S-range mismatch, homing disabled, empty job, cut without raster.
+
+**Key files:** `src/components/preview/*`, `src/lib/estimate.ts`, `src/lib/gcode.ts`, `src/components/panels/MachinePanel.tsx`.
+
+### ⏳ Phase 5 — Polish
+
+**Already in place:** settings persistence, bed presets, local image import, demo card, basic empty/error states.
+
+**Work items**
+
+- Save/load **job presets** (material, power, feed, passes) and restore defaults per preset.
+- Dedicated **mobile tabs** (Image / Preview / Output); current layout is a desktop three-column grid.
+- Accessibility pass: keyboard navigation, focus-visible rings, labelled controls, contrast, reduced motion.
+- PWA manifest + service worker for offline install.
+- Undo for destructive actions and clearer toasts/feedback.
+
+**Key files:** `src/App.tsx`, `src/components/layout/*`, `src/components/ui/*`, `src/store/useSlicerStore.ts`, new `src/pwa/*`.
+
+### ⏳ Phase 6 — Release
+
+- Manual machine checklist: air assist, low power, scrap material, laser-off travel, origin, orientation.
+- GitHub Pages workflow (base-path handling for a static build).
+- Hosted-build verification and final documentation pass.
+- Version tag and release notes.
+
+### Known limitations (v0.2)
+
+- Cut settings do not affect output yet — **Phase 3**.
+- ETA uses a fixed 0.15 s laser-toggle allowance; it is conservative and not measured.
+- Cut mask (when added) will use the raster grid resolution (0.15 mm default), not native source pixels.
+- No head simulation, job presets or PWA yet.
+- Only the source image is processed; there is no undo stack, and the image is not restored after reload (settings are).
+- The G-code panel shows header, first burns and footer only — full files can be several MB.
 
 ---
 
