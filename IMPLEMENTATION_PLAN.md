@@ -2,7 +2,7 @@
 
 **Status:** Draft v1 · **Target machine:** Creality Ender 3 / Ender 3 Pro (220 × 220 mm) with a diode laser on the part-cooling fan port
 **Product:** A browser-only web app that converts a raster image into laser G-code (engrave + cut), with live preview, time estimate and `.gcode` export.
-**Progress:** Phase 0 ✅ scaffold · Phase 1 ✅ raster preview · Phase 2 ✅ G-code engine · Phase 3 ⏳ cut tracing
+**Progress:** Phase 0 ✅ scaffold · Phase 1 ✅ raster preview · Phase 2 ✅ G-code engine · Phase 3 ✅ cut tracing
 
 ---
 
@@ -257,18 +257,22 @@ For `grayscale`, group runs by quantized power; each group emits `M106 S<n>` onc
 
 ### 7.6 Vector tracing
 
-1. Build a binary mask from luminance < `cutThreshold` (or > when inverted).
-2. Run **marching squares** on the mask to extract closed contours at the 0.5 iso-line, in bed mm coordinates.
-3. Simplify each contour with **Ramer–Douglas–Peucker** at `simplifyMm`; drop contours < 0.5 mm long.
-4. Emit cut passes: for each pass, `M106 S<power>` → travel to first point → `G1` through all points → `M107`; optional Z hop of `liftZMm` between contours.
+1. Build a binary mask from luminance < `cutThreshold` (or > when inverted) on the **same adjusted grid used for dithering**, so the cut layer and burn preview cannot disagree.
+2. Pad the mask with one ring of outside samples and run **marching squares** over every 2×2 cell. Crossings are keyed at half-cell resolution so vertices land on pixel boundaries in bed mm; saddle cases (5 and 10) are joined through the cell centre.
+3. Follow degree-2 crossings into closed loops; branching or degenerate loops are discarded.
+4. Split each loop at its farthest vertex, simplify both open chains with **RDP** at `simplifyMm`, then drop duplicate consecutive points, zero-area loops and contours shorter than 0.5 mm.
+5. Normalize every contour to **clockwise** (negative signed area, Y up) so the serializer and preview agree.
+6. Emit cut passes **after** the raster block. Per pass, each contour gets: laser off → travel → `M<on> S<power>` → `G1` through every point → closing `G1` back to the first point → laser off. An optional Z hop of `liftZMm` is emitted only when `focusZMm > 0`.
+7. A cut power that maps to `S0` skips cut moves for safety and adds a warning.
 
-v1 does not do offsetting (kerf compensation); it is listed in the backlog.
+Guard rails: at most 20,000 contours, 250,000 simplified points and 1,000,000 traced segments; exceeding a cap warns instead of exhausting memory. v1 does not do offsetting (kerf compensation); it is listed in the backlog.
 
 ### 7.7 Statistics
 
-- `burnLengthMm` = Σ segment lengths of ON moves.
-- `travelLengthMm` = Σ G0 lengths.
-- `estimatedSeconds` = burn/feed + travel/travelFeed + 0.15 s per laser on/off toggle (fan/laser spin-up allowance).
+- `burnLengthMm` = Σ ON-move lengths, including every cut pass.
+- `cutLengthMm` = cut perimeter × passes (the subset of `burnLengthMm` that came from cutting).
+- `travelLengthMm` = Σ G0 lengths, including travel between contours/passes and the final park.
+- `estimatedSeconds` = per phase (raster, cut): burn/phase feed + phase travel/travel feed, plus 0.15 s per laser on/off toggle. The raster and cut phases use their own burn feeds; travel is shared.
 - `gcodeBytes` = UTF-8 byte length.
 
 ---
@@ -278,11 +282,15 @@ v1 does not do offsetting (kerf compensation); it is listed in the backlog.
 ### 8.1 Common header
 
 ```gcode
-; LaserSlicer v1 — Ender 3 laser
-; source: photo.png  (800x600)
-; bed: 220.0 x 220.0 mm | mode: floyd | pitch: 0.15 mm
-; raster: 3000 mm/min @ 60% | cut: 600 mm/min @ 40% x2
-; estimated: 12m 04s | burn: 8421 mm | travel: 1204 mm
+; LaserSlicer v0.3 - Ender 3 laser
+; source: photo.png (800x600 px)
+; bed: 220.0 x 220.0 mm
+; flavor: fan PWM (M106/M107)
+; raster: floyd | pitch 0.15 mm | spacing 0.15 mm | 3000 mm/min | 60%
+; cut: 2 passes @ 40% 600 mm/min | 78 contours / 2139 points
+; segments: 31492 | contours: 78 | burn 21788.0 mm | travel 86170.0 mm
+; estimated: 3h 08m
+; verify this file on scrap before running it on hardware
 G21            ; millimetres
 G90            ; absolute positioning
 G94            ; feed rate per minute
@@ -393,6 +401,8 @@ Mobile: stacked tabs (Settings / Preview / Output) with a sticky export bar.
 | 4 | Machine controls + simulation | Z/focus, homing options, power scale, feed clamp, head simulation, warnings | Out-of-bed placement warns; time estimate within ±10% of a measured dry run; simulation plays smoothly |
 | 5 | Polish | Persistence, presets, responsive tabs, a11y (labels, focus rings), empty/error states, PWA manifest | Lighthouse a11y ≥ 95; settings survive reload; works at 360 px wide |
 | 6 | QA + deploy | README (wiring, safety, firmware notes), GitHub Pages workflow, manual test checklist | Hosted build slices and exports correctly; checklist signed off |
+
+**Status:** milestones 0–3 are complete. Commit hashes and demo results are tracked in `README.md`; milestone 4 (simulation) is next.
 
 ---
 

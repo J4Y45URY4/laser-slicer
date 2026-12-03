@@ -4,7 +4,7 @@ Browser-only image → laser G-code slicer for a **Creality Ender 3 (220 × 220 
 
 Drop a photo, tune the engraving, trace cut paths, preview on the bed, and export a `.gcode` file for the SD card. Everything runs locally in the browser — no uploads, no accounts, no backend.
 
-> **Status: Phase 2 — real G-code.** Image import, placement, five dither modes, live burn preview, run-length toolpaths, three output flavors and `.gcode` export all work. Cut tracing arrives in Phase 3. See [Progress](#progress) for the full roadmap and `IMPLEMENTATION_PLAN.md` for the architecture.
+> **Status: Phase 3 — vector cutting.** Image import, placement, five dither modes, live burn preview, run-length toolpaths, threshold-traced cut passes, three output flavors and `.gcode` export all work. See [Progress](#progress) for the full roadmap and `IMPLEMENTATION_PLAN.md` for the architecture.
 >
 > Try it instantly with the generated test card: **`/?demo=1`** or the **Load demo test card** button.
 
@@ -58,11 +58,11 @@ This tool generates G-code only. You are responsible for verifying it before run
 | Bed preview with 10/50 mm grid and scale bar | ✅ |
 | Raster settings: 5 modes, pitch, spacing, power, feed, tone | ✅ |
 | Dithering + live burn preview | ✅ Phase 1 |
-| Cut settings: threshold, passes, power, feed | ✅ settings only |
+| Cut settings: threshold, passes, power, feed, simplify, Z hop | ✅ Phase 3 |
 | Machine settings: flavor, S-max, feeds, Z, homing | ✅ |
 | Run-length toolpaths, stats, time estimate | ✅ Phase 2 |
 | G-code serialization (fan / Marlin / GRBL) + export/copy | ✅ Phase 2 |
-| Marching-squares cut tracing | ⏳ Phase 3 |
+| Marching-squares cut tracing + contour preview | ✅ Phase 3 |
 | Head simulation, presets, PWA | ⏳ Phase 4–5 |
 
 ---
@@ -74,8 +74,8 @@ This tool generates G-code only. You are responsible for verifying it before run
 | **0 — Scaffold** | ✅ Complete | `0676b64` |
 | **1 — Raster preview** | ✅ Complete | `81585e2` |
 | **2 — G-code engine** | ✅ Complete | `871e839` |
-| **3 — Vector cutting** | ⏳ Next | — |
-| **4 — Simulation** | ⏳ Planned | — |
+| **3 — Vector cutting** | ✅ Complete | `e347963` |
+| **4 — Simulation** | ⏳ Next | — |
 | **5 — Polish** | ⏳ Planned | — |
 | **6 — Release** | ⏳ Planned | — |
 
@@ -129,27 +129,28 @@ This tool generates G-code only. You are responsible for verifying it before run
 
 **Key files:** `src/lib/raster.ts`, `src/lib/gcode.ts`, `src/lib/estimate.ts`, `src/workers/slicer.worker.ts`, `src/hooks/useExportGcode.ts`, `src/export/download.ts`, `src/components/output/StatsPanel.tsx`, `GcodePanel.tsx`.
 
-### ⏳ Phase 3 — Vector cutting (next)
+### ✅ Phase 3 — Vector cutting (`e347963`)
 
-The **Cut** panel is settings-only today; enabling it warns that cut paths are not emitted and the G-code header says `raster only in v0.2`.
+**Delivered**
 
-**Work items**
+- Marching-squares contour tracing over the **same adjusted luminance grid the preview uses**, so cut paths line up with the burn.
+- Binary cut mask from the threshold (optionally inverted); edge crossings land on pixel boundaries in bed-space millimetres.
+- Loops stitched from degree-2 crossings; convex corners are chamfered by half a cell and saddle cases join through the cell centre. Every loop is normalized clockwise.
+- Ramer–Douglas–Peucker simplification with a per-contour minimum length; caps on contour count (20,000), total points (250,000) and internal segments (1,000,000) with a truncation warning.
+- Multi-pass cut block emitted **after** the raster block: each pass repeats every contour at the configured cut power/feed and closes back to its first point.
+- Optional Z hop between contours, emitted only when `liftZMm > 0` and `focusZMm > 0` (absolute Z: up to `focusZ + hop`, back to `focusZ`); otherwise hops are skipped with a warning.
+- Cut power mapping to `S0` skips cut moves for safety and warns.
+- Stats/ETA: contour count, points, cut length, separate raster/cut burn feeds and a shared travel feed.
+- Preview: cyan contour overlay drawn with the same mm→px transform as the burn preview.
+- Golden fixture for a raster + cut square; **109 unit tests**; build/lint clean; ~85 KB gzipped.
 
-1. **Trace module** — threshold the adjusted luminance grid already used by the preview; run marching squares, stitch edge segments into closed contours, orient them consistently.
-2. **Simplify** — Ramer–Douglas–Peucker with the `simplifyMm` tolerance; drop duplicate/collinear points.
-3. **Multi-pass cutting** — repeat each contour `passes` times at the configured cut power and feed.
-4. **Z hop (optional)** — emit lift/plunge moves only when `liftZMm > 0` (default 0 keeps the “never move Z” promise).
-5. **G-code order** — raster block first, then cut block; laser off before every travel; add cut length, contour count and pass time to stats and ETA.
-6. **Preview** — draw cut contours in the vector colour over the burn preview (renderer support already exists).
-7. **Cleanup** — remove the “raster only” warning and header note; update goldens and docs.
+**Demo card with cut on (threshold 96, 2 passes):** 78 contours · 2,139 points · 6,367 mm of cut across two passes · 21,788 mm total burn · 86,170 mm travel · **2.24 MB** · estimated **3 h 08 min**. Cutting stays off by default, including the demo.
 
-**Acceptance:** a circle traces a closed contour within 0.2 mm, no duplicate points, no laser-on travel, passes/power applied, preview matches output.
-
-**Key files:** `src/lib/trace.ts` + tests, `src/workers/slicer.worker.ts`, `src/lib/gcode.ts`, `src/lib/types.ts`, `src/components/preview/PreviewStage.tsx`.
+**Key files:** `src/lib/trace.ts`, `src/lib/cut.ts`, `src/lib/gcode.ts`, `src/lib/estimate.ts`, `src/lib/raster.ts`, `src/workers/slicer.worker.ts`, `src/components/preview/PreviewStage.tsx`, `src/components/preview/render.ts`, `src/components/panels/CutPanel.tsx`, `src/components/output/StatsPanel.tsx`.
 
 ### ⏳ Phase 4 — Simulation
 
-**Already in place:** Z/focus, homing, power scale, feed clamping, out-of-bed and Z warnings.
+**Already in place:** Z/focus, homing, power scale, feed clamping, out-of-bed and Z warnings, cut contour preview and the split-phase raster/cut ETA.
 
 **Work items**
 
@@ -181,11 +182,11 @@ The **Cut** panel is settings-only today; enabling it warns that cut paths are n
 - Hosted-build verification and final documentation pass.
 - Version tag and release notes.
 
-### Known limitations (v0.2)
+### Known limitations (v0.3)
 
-- Cut settings do not affect output yet — **Phase 3**.
-- ETA uses a fixed 0.15 s laser-toggle allowance; it is conservative and not measured.
-- Cut mask (when added) will use the raster grid resolution (0.15 mm default), not native source pixels.
+- Cut paths trace the **raster grid resolution** (0.15 mm default), not native vector source pixels; detail below one cell is lost.
+- No kerf compensation/offsetting yet — the traced line is the cut line.
+- ETA is a conservative model (0.15 s per laser on/off toggle, no acceleration or junction limits).
 - No head simulation, job presets or PWA yet.
 - Only the source image is processed; there is no undo stack, and the image is not restored after reload (settings are).
 - The G-code panel shows header, first burns and footer only — full files can be several MB.
