@@ -1,3 +1,4 @@
+import { TOGGLE_SECONDS } from '@/lib/estimate'
 import { BED_PRESETS, FLAVOR_INFO } from '@/lib/defaults'
 import type { Flavor, LaserTrigger } from '@/lib/types'
 import { useSlicerStore } from '@/store/useSlicerStore'
@@ -9,13 +10,13 @@ import { Segmented, type SegmentedOption } from '../ui/Segmented'
 import { Slider } from '../ui/Slider'
 import { Toggle } from '../ui/Toggle'
 
-const FLAVORS: ReadonlyArray<SegmentedOption<Flavor>> = (['fan', 'laser', 'grbl'] as const).map(
-  (flavor) => ({
-    value: flavor,
-    label: FLAVOR_INFO[flavor].short,
-    hint: FLAVOR_INFO[flavor].blurb,
-  }),
-)
+const FLAVORS: ReadonlyArray<SegmentedOption<Flavor>> = (
+  ['fan', 'laser', 'grbl', 'rrf'] as const
+).map((flavor) => ({
+  value: flavor,
+  label: FLAVOR_INFO[flavor].short,
+  hint: FLAVOR_INFO[flavor].blurb,
+}))
 
 const TRIGGERS: ReadonlyArray<SegmentedOption<LaserTrigger>> = [
   { value: 'M3', label: 'M3 constant' },
@@ -30,14 +31,14 @@ export function MachinePanel() {
 
   const flavorInfo = FLAVOR_INFO[machine.flavor]
   const isFan = machine.flavor === 'fan'
+  const isRrf = machine.flavor === 'rrf'
 
   return (
-    <Section step={5} title="Machine" subtitle={flavorInfo.label}>
+    <Section step={5} title="Machine settings" defaultOpen={false} subtitle={flavorInfo.label}>
       <Field label="Bed preset">
         <div className="grid grid-cols-3 gap-1.5">
           {BED_PRESETS.map((preset) => {
-            const active =
-              bed.widthMm === preset.widthMm && bed.heightMm === preset.heightMm
+            const active = bed.widthMm === preset.widthMm && bed.heightMm === preset.heightMm
             return (
               <button
                 key={preset.id}
@@ -46,7 +47,7 @@ export function MachinePanel() {
                 className={`rounded-md px-1.5 py-1.5 text-center text-[10px] font-medium leading-tight transition ${
                   active
                     ? 'bg-laser-500/15 text-laser-400 ring-1 ring-laser-500/40'
-                    : 'bg-ink-850 text-ink-300 ring-1 ring-white/5 hover:bg-ink-800'
+                    : 'bg-ink-850 text-ink-300 ring-1 ring-ink-700 hover:bg-ink-800'
                 }`}
               >
                 {preset.label}
@@ -64,7 +65,13 @@ export function MachinePanel() {
           label="G-code flavor"
           value={machine.flavor}
           options={FLAVORS}
-          onChange={(flavor) => setMachine({ flavor, sMax: FLAVOR_INFO[flavor].sMax })}
+          onChange={(flavor) =>
+            setMachine({
+              flavor,
+              sMax: FLAVOR_INFO[flavor].sMax,
+              ...(flavor === 'rrf' ? { homeXY: false, homeZ: false, moveToFocusZ: false } : {}),
+            })
+          }
         />
       </Field>
 
@@ -74,6 +81,32 @@ export function MachinePanel() {
           ? ' Make sure the laser control wire is on the fan connector and the fan itself is unplugged.'
           : ''}
       </Note>
+
+      {isRrf && (
+        <div className="space-y-3">
+          <label className="grid gap-1 text-xs font-medium text-ink-300">
+            <span>RepRapFirmware laser pin</span>
+            <input
+              className="min-h-10 rounded-lg border border-ink-700 bg-white px-2 font-mono text-sm"
+              value={machine.rrfLaserPin ?? ''}
+              placeholder="Pin from your known-good M452 command"
+              maxLength={40}
+              spellCheck={false}
+              onChange={(event) => setMachine({ rrfLaserPin: event.target.value })}
+            />
+          </label>
+          <Field label="Laser PWM frequency">
+            <NumberInput
+              ariaLabel="Laser PWM frequency"
+              value={machine.rrfPwmHz ?? 1000}
+              onChange={(rrfPwmHz) => setMachine({ rrfPwmHz })}
+              min={1}
+              max={20000}
+              unit="Hz"
+            />
+          </Field>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-2">
         <Field label="S-max" hint="0–255 / 1000">
@@ -122,11 +155,11 @@ export function MachinePanel() {
         />
       </Field>
 
-      <div className="space-y-2 border-t border-white/5 pt-3">
+      <div className="space-y-2 border-t border-ink-700 pt-3">
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] text-ink-300">Home X / Y</p>
-            <p className="text-[10px] text-ink-500">Run G28 X Y before the job</p>
+          <div className="setting-copy">
+            <p className="text-xs leading-snug text-ink-300">Home X / Y</p>
+            <p className="text-[11px] leading-relaxed text-ink-500">Run G28 X Y before the job</p>
           </div>
           <Toggle
             label="Home X and Y before the job"
@@ -135,9 +168,11 @@ export function MachinePanel() {
           />
         </div>
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] text-ink-300">Home Z</p>
-            <p className="text-[10px] text-ink-500">Off by default for fixed-focus lasers</p>
+          <div className="setting-copy">
+            <p className="text-xs leading-snug text-ink-300">Home Z</p>
+            <p className="text-[11px] leading-relaxed text-ink-500">
+              Off by default for fixed-focus lasers
+            </p>
           </div>
           <Toggle
             label="Home Z before the job"
@@ -146,9 +181,11 @@ export function MachinePanel() {
           />
         </div>
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] text-ink-300">Move to focus Z</p>
-            <p className="text-[10px] text-ink-500">Emit one G1 Z move before burning</p>
+          <div className="setting-copy">
+            <p className="text-xs leading-snug text-ink-300">Move to focus Z</p>
+            <p className="text-[11px] leading-relaxed text-ink-500">
+              Emit one G1 Z move before burning
+            </p>
           </div>
           <Toggle
             label="Move Z to the focus height before the job"
@@ -185,6 +222,17 @@ export function MachinePanel() {
         </Note>
       )}
 
+      <Field label="Laser toggle delay">
+        <NumberInput
+          ariaLabel="Laser toggle delay"
+          value={machine.toggleDelaySeconds ?? TOGGLE_SECONDS}
+          onChange={(toggleDelaySeconds) => setMachine({ toggleDelaySeconds })}
+          min={0}
+          max={5}
+          step={0.01}
+          unit="s"
+        />
+      </Field>
       <Field label="Focus Z" hint="laser focus height">
         <NumberInput
           ariaLabel="Laser focus Z height"
@@ -197,7 +245,7 @@ export function MachinePanel() {
         />
       </Field>
 
-      {!isFan && (
+      {!isFan && !isRrf && (
         <Field label="Laser trigger">
           <Segmented
             label="Laser trigger command"

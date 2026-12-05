@@ -1,4 +1,4 @@
-; LaserSlicer v0.3 - Ender 3 laser
+; LaserSlicer v0.4.0 - Ender 3 laser
 ; source: square.png (6x4 px)
 ; bed: 220.0 x 220.0 mm
 ; flavor: fan PWM (M106/M107)

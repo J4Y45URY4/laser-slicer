@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
+  base: (process.env.LASERSLICER_BASE_PATH ?? '').replace(/\/+$/, '') + '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

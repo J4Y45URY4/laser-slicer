@@ -2,7 +2,7 @@
 
 **Status:** Draft v1 · **Target machine:** Creality Ender 3 / Ender 3 Pro (220 × 220 mm) with a diode laser on the part-cooling fan port
 **Product:** A browser-only web app that converts a raster image into laser G-code (engrave + cut), with live preview, time estimate and `.gcode` export.
-**Progress:** Phase 0 ✅ scaffold · Phase 1 ✅ raster preview · Phase 2 ✅ G-code engine · Phase 3 ✅ cut tracing
+**Progress:** Phase 0 ✅ scaffold · Phase 1 ✅ raster preview · Phase 2 ✅ G-code engine · Phase 3 ✅ cut tracing · Phase 4 playback implemented; machine timing pending · Phase 5 workspace polish implemented
 
 ---
 
@@ -282,7 +282,7 @@ Guard rails: at most 20,000 contours, 250,000 simplified points and 1,000,000 tr
 ### 8.1 Common header
 
 ```gcode
-; LaserSlicer v0.3 - Ender 3 laser
+; LaserSlicer v0.4.0 - Ender 3 laser
 ; source: photo.png (800x600 px)
 ; bed: 220.0 x 220.0 mm
 ; flavor: fan PWM (M106/M107)
@@ -381,7 +381,7 @@ Mobile: stacked tabs (Settings / Preview / Output) with a sticky export bar.
 **Preview renderer**
 
 - Draw bed, grid (10 mm minor / 50 mm major), origin marker, placement box.
-- Raster layer: `ImageData` at grid resolution, `imageSmoothingEnabled = false`, amber-tinted.
+- Raster layer: `ImageData` at grid resolution, `imageSmoothingEnabled = false`, black with opacity based on engraving level.
 - Vector layer: stroked contours in cyan.
 - Simulated head: optional animation slider over normalized progress, capped at 60 fps.
 - Zoom/pan via pointer events; fit-to-bed on load.
@@ -402,7 +402,7 @@ Mobile: stacked tabs (Settings / Preview / Output) with a sticky export bar.
 | 5 | Polish | Persistence, presets, responsive tabs, a11y (labels, focus rings), empty/error states, PWA manifest | Lighthouse a11y ≥ 95; settings survive reload; works at 360 px wide |
 | 6 | QA + deploy | README (wiring, safety, firmware notes), GitHub Pages workflow, manual test checklist | Hosted build slices and exports correctly; checklist signed off |
 
-**Status:** milestones 0–3 are complete. Commit hashes and demo results are tracked in `README.md`; milestone 4 (simulation) is next.
+**Status:** Milestones 0–3 are complete. Phase 4 has toolpath playback and warnings. A measured machine dry run is pending. Phase 5 adds presets, undo, mobile views and offline installation. Phase 6 has a 0.4.0 release candidate, Pages workflow, and release checklist. Public deployment and machine verification are pending.
 
 ---
 

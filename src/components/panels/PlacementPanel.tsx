@@ -1,4 +1,5 @@
-import type { Anchor, RotationDeg } from '@/lib/types'
+import { useSliceRuntimeStore } from '@/store/useSliceRuntimeStore'
+import type { Anchor } from '@/lib/types'
 import { placementOverflow, resolvePlacement } from '@/lib/placement'
 import { useSlicerStore } from '@/store/useSlicerStore'
 import { Field } from '../ui/Field'
@@ -12,19 +13,21 @@ const ANCHORS: ReadonlyArray<SegmentedOption<Anchor>> = [
   { value: 'front-left', label: 'Front-left' },
 ]
 
-const ROTATIONS: ReadonlyArray<SegmentedOption<RotationDeg>> = [
-  { value: 0, label: '0°' },
-  { value: 90, label: '90°' },
-  { value: 180, label: '180°' },
-  { value: 270, label: '270°' },
-]
-
 export function PlacementPanel() {
   const settings = useSlicerStore((state) => state.settings)
-  const image = useSlicerStore((state) => state.image)
+  const selected = useSlicerStore((state) =>
+    state.artwork.find((art) => art.id === state.selectedId),
+  )
+  const size = useSliceRuntimeStore(
+    (state) => state.layers.find((layer) => layer.id === selected?.id)?.size,
+  )
   const setPlacement = useSlicerStore((state) => state.setPlacement)
-
-  const rect = resolvePlacement(settings.bed, settings.placement, image)
+  const placement = selected?.placement ?? settings.placement
+  const rect = resolvePlacement(
+    settings.bed,
+    placement,
+    selected?.kind === 'image' ? selected.image : (size ?? null),
+  )
   const overflow = placementOverflow(rect, settings.bed)
 
   const overflowParts: string[] = []
@@ -38,78 +41,81 @@ export function PlacementPanel() {
   return (
     <Section
       step={2}
-      title="Placement"
-      subtitle={
-        image
-          ? `${image.width} × ${image.height} px source`
-          : 'Import an image to position it on the bed'
-      }
+      title="Size & position"
+      defaultOpen={false}
+      subtitle={selected ? 'Adjust the selected artwork' : 'Select artwork on the bed'}
     >
-      {!image && <Note>These values become the placement used as soon as an image is loaded.</Note>}
+      {!selected && <Note>Select an image or text to adjust its placement.</Note>}
+      {selected && (
+        <>
+          <Field
+            label="Width on bed"
+            hint={rect ? `${rect.widthMm.toFixed(1)} × ${rect.heightMm.toFixed(1)} mm` : '—'}
+          >
+            <NumberInput
+              ariaLabel="Source width on the bed"
+              value={placement.widthMm}
+              onChange={(widthMm) => setPlacement({ widthMm })}
+              min={5}
+              max={settings.bed.widthMm * 2}
+              step={1}
+              unit="mm"
+            />
+          </Field>
 
-      <Field
-        label="Width on bed"
-        hint={rect ? `${rect.widthMm.toFixed(1)} × ${rect.heightMm.toFixed(1)} mm` : '—'}
-      >
-        <NumberInput
-          ariaLabel="Image width on the bed"
-          value={settings.placement.widthMm}
-          onChange={(widthMm) => setPlacement({ widthMm })}
-          min={5}
-          max={settings.bed.widthMm * 2}
-          step={1}
-          unit="mm"
-        />
-      </Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Offset X">
+              <NumberInput
+                ariaLabel="Horizontal offset"
+                value={placement.offsetXMm}
+                onChange={(offsetXMm) => setPlacement({ offsetXMm })}
+                min={-500}
+                max={500}
+                step={1}
+                unit="mm"
+              />
+            </Field>
+            <Field label="Offset Y">
+              <NumberInput
+                ariaLabel="Vertical offset"
+                value={placement.offsetYMm}
+                onChange={(offsetYMm) => setPlacement({ offsetYMm })}
+                min={-500}
+                max={500}
+                step={1}
+                unit="mm"
+              />
+            </Field>
+          </div>
 
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="Offset X">
-          <NumberInput
-            ariaLabel="Horizontal offset"
-            value={settings.placement.offsetXMm}
-            onChange={(offsetXMm) => setPlacement({ offsetXMm })}
-            min={-500}
-            max={500}
-            step={1}
-            unit="mm"
-          />
-        </Field>
-        <Field label="Offset Y">
-          <NumberInput
-            ariaLabel="Vertical offset"
-            value={settings.placement.offsetYMm}
-            onChange={(offsetYMm) => setPlacement({ offsetYMm })}
-            min={-500}
-            max={500}
-            step={1}
-            unit="mm"
-          />
-        </Field>
-      </div>
+          <Field label="Anchor">
+            <Segmented
+              label="Placement anchor"
+              value={placement.anchor}
+              options={ANCHORS}
+              onChange={(anchor) => setPlacement({ anchor })}
+            />
+          </Field>
 
-      <Field label="Anchor">
-        <Segmented
-          label="Placement anchor"
-          value={settings.placement.anchor}
-          options={ANCHORS}
-          onChange={(anchor) => setPlacement({ anchor })}
-        />
-      </Field>
+          <Field label="Rotation" hint="Clockwise">
+            <NumberInput
+              ariaLabel="Artwork rotation"
+              value={placement.rotationDeg}
+              onChange={(rotationDeg) => setPlacement({ rotationDeg })}
+              min={0}
+              max={360}
+              step={0.1}
+              unit="°"
+            />
+          </Field>
 
-      <Field label="Rotation">
-        <Segmented
-          label="Image rotation"
-          value={settings.placement.rotationDeg}
-          options={ROTATIONS}
-          onChange={(rotationDeg) => setPlacement({ rotationDeg })}
-        />
-      </Field>
-
-      {overflow && (
-        <Note tone="warn">
-          Outside the {settings.bed.widthMm} × {settings.bed.heightMm} mm bed —{' '}
-          {overflowParts.join(', ')}.
-        </Note>
+          {overflow && (
+            <Note tone="warn">
+              Outside the {settings.bed.widthMm} × {settings.bed.heightMm} mm bed —{' '}
+              {overflowParts.join(', ')}.
+            </Note>
+          )}
+        </>
       )}
     </Section>
   )

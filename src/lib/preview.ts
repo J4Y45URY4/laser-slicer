@@ -9,19 +9,11 @@ export function levelsToRgba(values: Uint8Array, levels: number, out: Uint8Clamp
     const offset = i * 4
     const level = values[i]
 
-    if (level === 0) {
-      out[offset] = 0
-      out[offset + 1] = 0
-      out[offset + 2] = 0
-      out[offset + 3] = 0
-      continue
-    }
-
-    const t = Math.min(1, level / maxLevel)
-    out[offset] = 255
-    out[offset + 1] = Math.round(140 + 94 * t)
-    out[offset + 2] = Math.round(16 + 112 * t)
-    out[offset + 3] = Math.round(80 + 175 * t)
+    const intensity = Math.min(1, level / maxLevel)
+    out[offset] = 0
+    out[offset + 1] = 0
+    out[offset + 2] = 0
+    out[offset + 3] = level === 0 ? 0 : Math.round(80 + 175 * intensity)
   }
 }
 

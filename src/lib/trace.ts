@@ -7,6 +7,8 @@ export interface TraceOptions {
   invert: boolean
   /** Ramer-Douglas-Peucker tolerance, in millimetres. */
   simplifyMm: number
+  /** Cells outside the artwork footprint are always excluded. */
+  coverage?: Uint8Array
   /** Contours shorter than this are noise and get dropped. Default 0.5 mm. */
   minLengthMm?: number
   /** Hard cap so a noisy mask cannot exhaust memory. Default 20,000. */
@@ -35,10 +37,12 @@ export function buildCutMask(
   luminance: Float32Array,
   threshold: number,
   invert: boolean,
+  coverage?: Uint8Array,
 ): Uint8Array {
   const mask = new Uint8Array(luminance.length)
   const cutoff = Math.max(0, Math.min(255, threshold)) / 255
   for (let i = 0; i < luminance.length; i++) {
+    if (coverage && !coverage[i]) continue
     const dark = luminance[i] < cutoff
     mask[i] = (invert ? !dark : dark) ? 1 : 0
   }
@@ -64,7 +68,22 @@ export function traceCutContours(
     return { contours: [], insideCells: 0, truncated: false }
   }
 
-  const mask = buildCutMask(luminance, options.threshold, options.invert)
+  return traceBinaryCutMask(
+    buildCutMask(luminance, options.threshold, options.invert, options.coverage),
+    cols,
+    rows,
+    rect,
+    options,
+  )
+}
+
+export function traceBinaryCutMask(
+  mask: Uint8Array,
+  cols: number,
+  rows: number,
+  rect: PlacementRect,
+  options: Pick<TraceOptions, 'simplifyMm' | 'minLengthMm' | 'maxContours' | 'maxPoints'>,
+): TraceResult {
   let insideCells = 0
   for (let i = 0; i < mask.length; i++) insideCells += mask[i]
 
@@ -209,11 +228,7 @@ function buildAdjacency(mask: Uint8Array, cols: number, rows: number): Adjacency
 }
 
 /** Follow degree-2 crossing points until the loop returns to its start. */
-function walkLoop(
-  adjacency: Map<number, number[]>,
-  start: number,
-  visited: Set<number>,
-): number[] {
+function walkLoop(adjacency: Map<number, number[]>, start: number, visited: Set<number>): number[] {
   const loop: number[] = []
   let current = start
   let previous = -1

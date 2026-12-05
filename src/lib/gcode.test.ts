@@ -1,6 +1,13 @@
+import { Motion, sampleToolpath } from './toolpath'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from './defaults'
-import { buildGcode, gcodeByteLength, powerToS, type GcodeInput } from './gcode'
+import {
+  buildGcode,
+  buildSimulatedGcode,
+  gcodeByteLength,
+  powerToS,
+  type GcodeInput,
+} from './gcode'
 import type { RasterSegment } from './raster'
 import type { SliceSettings, SliceStats } from './types'
 
@@ -31,10 +38,12 @@ function settings(mutate: (value: SliceSettings) => void = () => {}): SliceSetti
   return value
 }
 
-function input(patch: {
-  settings?: SliceSettings
-  segments?: RasterSegment[]
-} = {}): GcodeInput {
+function input(
+  patch: {
+    settings?: SliceSettings
+    segments?: RasterSegment[]
+  } = {},
+): GcodeInput {
   const segments = patch.segments ?? SEGMENTS
   return {
     settings: patch.settings ?? settings(),
@@ -70,6 +79,36 @@ describe('powerToS', () => {
 })
 
 describe('buildGcode', () => {
+  it('uses separate burn feeds for engraving surfaces and clamps them to the machine limit', () => {
+    const gcode = buildGcode(
+      input({
+        settings: settings((value) => {
+          value.machine.maxFeedMmMin = 2200
+        }),
+        segments: [
+          { ...SEGMENTS[0], feedMmMin: 800, powerPct: 20 },
+          { ...SEGMENTS[1], feedMmMin: 3100, powerPct: 45 },
+        ],
+      }),
+    )
+    expect(lines(gcode).filter((line) => line.startsWith('G1 X'))).toEqual([
+      'G1 X8.000 Y10.000 F800',
+      'G1 X5.000 Y11.000 F2200',
+    ])
+    expect(gcode).toContain('M106 S51')
+    expect(gcode).toContain('M106 S115')
+  })
+
+  it('rejects a non-finite surface feed override', () => {
+    expect(() =>
+      buildGcode(
+        input({
+          segments: [{ ...SEGMENTS[0], feedMmMin: Number.NaN }],
+        }),
+      ),
+    ).toThrow(/raster feed/)
+  })
+
   it('emits the fan flavor with M106/M107 and the configured S value', () => {
     const gcode = buildGcode(input())
     expect(gcode).toContain('M107')
@@ -79,7 +118,11 @@ describe('buildGcode', () => {
 
   it('emits the Marlin laser flavor with M3/M5', () => {
     const gcode = buildGcode(
-      input({ settings: settings((value) => { value.machine.flavor = 'laser' }) }),
+      input({
+        settings: settings((value) => {
+          value.machine.flavor = 'laser'
+        }),
+      }),
     )
     expect(gcode).toContain('M3 S153')
     expect(gcode).toContain('M5')
@@ -88,7 +131,12 @@ describe('buildGcode', () => {
 
   it('emits the GRBL flavor with its own S-max', () => {
     const gcode = buildGcode(
-      input({ settings: settings((value) => { value.machine.flavor = 'grbl'; value.machine.sMax = 1000 }) }),
+      input({
+        settings: settings((value) => {
+          value.machine.flavor = 'grbl'
+          value.machine.sMax = 1000
+        }),
+      }),
     )
     expect(gcode).toContain('M3 S600')
   })
@@ -156,14 +204,22 @@ describe('buildGcode', () => {
 
   it('still homes Z when explicitly enabled', () => {
     const gcode = buildGcode(
-      input({ settings: settings((value) => { value.machine.homeZ = true }) }),
+      input({
+        settings: settings((value) => {
+          value.machine.homeZ = true
+        }),
+      }),
     )
     expect(gcode).toContain('G28 Z')
   })
 
   it('skips homing when disabled', () => {
     const gcode = buildGcode(
-      input({ settings: settings((value) => { value.machine.homeXY = false }) }),
+      input({
+        settings: settings((value) => {
+          value.machine.homeXY = false
+        }),
+      }),
     )
     expect(gcode).not.toContain('G28 X Y')
   })
@@ -182,9 +238,7 @@ describe('buildGcode', () => {
 
   it('refuses non-finite toolpath coordinates', () => {
     const broken: RasterSegment = { ...SEGMENTS[0], xStart: Number.NaN }
-    expect(() => buildGcode(input({ segments: [broken] }))).toThrow(
-      /non-finite coordinates/,
-    )
+    expect(() => buildGcode(input({ segments: [broken] }))).toThrow(/non-finite coordinates/)
   })
 
   it('reports a UTF-8 byte length', () => {
@@ -241,9 +295,7 @@ describe('cut G-code', () => {
 
   it('runs the cut block after the raster block', () => {
     const gcode = buildGcode(cutInput())
-    expect(gcode.indexOf('; cut pass 1/2')).toBeGreaterThan(
-      gcode.indexOf('G1 X8.000 Y10.000'),
-    )
+    expect(gcode.indexOf('; cut pass 1/2')).toBeGreaterThan(gcode.indexOf('G1 X8.000 Y10.000'))
   })
 
   it('never travels with the laser on', () => {
@@ -268,7 +320,11 @@ describe('cut G-code', () => {
   })
 
   it('skips Z hops when focus Z is zero', () => {
-    const gcode = buildGcode(cutInput((value) => { value.cut.liftZMm = 2 }))
+    const gcode = buildGcode(
+      cutInput((value) => {
+        value.cut.liftZMm = 2
+      }),
+    )
     expect(gcode).not.toMatch(/^G0 Z/m)
   })
 
@@ -279,7 +335,11 @@ describe('cut G-code', () => {
   })
 
   it('skips cut moves when power maps to S0', () => {
-    const gcode = buildGcode(cutInput((value) => { value.cut.powerPct = 0 }))
+    const gcode = buildGcode(
+      cutInput((value) => {
+        value.cut.powerPct = 0
+      }),
+    )
     expect(gcode).not.toContain('; cut pass')
     expect(gcode).toContain('; cut: skipped (power maps to S0)')
   })
@@ -288,5 +348,122 @@ describe('cut G-code', () => {
     const gcode = buildGcode(cutInput(() => {}, false))
     expect(gcode).not.toContain('; cut pass')
     expect(gcode.trimEnd().endsWith('; end - 2 segments')).toBe(true)
+  })
+})
+
+describe('generated toolpath playback', () => {
+  it('uses emitted travel and burn speeds and includes the configured switching delay', () => {
+    const result = buildSimulatedGcode(
+      input({
+        settings: settings(({ machine }) => {
+          machine.travelFeedMmMin = 600
+          machine.toggleDelaySeconds = 0.2
+        }),
+        segments: [
+          { y: 4, xStart: 3, xEnd: 9, level: 1, powerPct: 60, reverse: false, feedMmMin: 600 },
+        ],
+      }),
+    )
+    const { timeline, seconds } = result
+    if (!timeline) throw new Error('Expected a timeline')
+    expect(seconds).toBeCloseTo(0.5 + 0.6 + 0.4 + Math.hypot(9, 4) / 10)
+    expect(sampleToolpath(timeline, 0.25)).toMatchObject({ kind: Motion.travel, x: 1.5, y: 2 })
+    expect(sampleToolpath(timeline, 0.6)).toMatchObject({ kind: Motion.wait, x: 3, y: 4 })
+    const burn = sampleToolpath(timeline, 1)
+    expect(burn.kind).toBe(Motion.engrave)
+    expect(burn.x).toBeCloseTo(6)
+    expect(sampleToolpath(timeline, seconds)).toMatchObject({ kind: Motion.travel, x: 0, y: 0 })
+  })
+
+  it('records every cut pass and Z move in the same order as the emitted G-code', () => {
+    const config = input({
+      settings: settings(({ machine, cut }) => {
+        machine.moveToFocusZ = true
+        machine.focusZMm = 2
+        machine.toggleDelaySeconds = 0
+        cut.enabled = true
+        cut.powerPct = 60
+        cut.passes = 2
+        cut.liftZMm = 1
+      }),
+    })
+    config.contours = [Float32Array.from([3, 4, 3, 8, 6, 8, 6, 4])]
+    const { gcode, timeline } = buildSimulatedGcode(config)
+    if (!timeline) throw new Error('Expected a timeline')
+    const emitted = lines(gcode).filter((line) => /^G[01] [XZ]/.test(line))
+    const positions: number[][] = []
+    let x = 0
+    let y = 0
+    let z = 0
+    for (const line of emitted) {
+      const [xPart, yPart, zPart] = ['X', 'Y', 'Z'].map((axis) =>
+        line
+          .split(' ')
+          .find((part) => part.startsWith(axis))
+          ?.slice(1),
+      )
+      const next = [Number(xPart ?? x), Number(yPart ?? y), Number(zPart ?? z)]
+      if (next[0] !== x || next[1] !== y || next[2] !== z) positions.push(next)
+      ;[x, y, z] = next
+    }
+    const recorded: number[][] = []
+    let cuts = 0
+    for (let i = 5; i < timeline.data.length; i += 5) {
+      const [, x, y, z, kind] = timeline.data.subarray(i, i + 5)
+      recorded.push([x, y, z])
+      if (kind === Motion.cut) cuts++
+    }
+    expect(recorded).toEqual(positions)
+    expect(cuts).toBe(8)
+  })
+})
+
+describe('vertical engraving export', () => {
+  it('keeps X fixed, burns along Y, and parks with the laser off', () => {
+    const csv = buildGcode(
+      input({
+        segments: [{ xStart: 8, xEnd: 8, y: 11, yEnd: 15, level: 1, powerPct: 60, reverse: true }],
+      }),
+    )
+    expect(csv).toMatch(
+      /G0 X8.000 Y15.000 F\d+\nM106 S153\nG1 X8.000 Y11.000 F\d+\nM107\nG0 X0.000 Y0.000/,
+    )
+  })
+})
+
+describe('RepRapFirmware laser export', () => {
+  it('uses configured M452, inline power for every burn, and S0 on rapid moves', () => {
+    const config = input({
+      settings: settings(({ machine, cut }) => {
+        machine.flavor = 'rrf'
+        machine.rrfLaserPin = '!exp.heater3'
+        machine.rrfPwmHz = 1000
+        machine.homeXY = false
+        machine.homeZ = false
+        cut.enabled = true
+        cut.passes = 1
+      }),
+    })
+    config.contours = [Float32Array.from([0, 0, 2, 0, 2, 2])]
+    const gcode = buildSimulatedGcode(config).gcode
+    expect(gcode).toContain('M5\nM452 C"!exp.heater3" R255 F1000 S0\nG90\nG21\nM3 S0\n')
+    expect(gcode).not.toMatch(/^(?:G28|G94|M106|M107)\b/m)
+    for (const line of lines(gcode).filter((line) => line.startsWith('G0 ')))
+      expect(line).toMatch(/ S0$/)
+    const burns = lines(gcode).filter((line) => line.startsWith('G1 X'))
+    expect(burns).toHaveLength(5)
+    for (const burn of burns) expect(burn).toMatch(/ S[1-9]\d*$/)
+    expect(gcode.trimEnd().split('\n').at(-2)).toBe('M5')
+  })
+
+  it('requires a configured pin and rejects a multiline pin value', () => {
+    const config = input({
+      settings: settings(({ machine }) => {
+        machine.flavor = 'rrf'
+      }),
+    })
+    expect(() => buildGcode(config)).toThrow(/laser pin/)
+    config.settings.machine.rrfLaserPin = 'pin"\nM3 S255'
+    expect(() => buildGcode(config)).toThrow(/laser pin/)
   })
 })

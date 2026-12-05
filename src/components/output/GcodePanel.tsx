@@ -30,7 +30,7 @@ export function GcodePanel() {
   }
 
   return (
-    <section className="border-t border-white/5 p-3">
+    <section className="border-t border-ink-700 p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-ink-400">
           G-code preview
@@ -44,11 +44,13 @@ export function GcodePanel() {
         </span>
       </div>
 
-      <pre className="mt-2 h-44 overflow-auto rounded-lg bg-ink-950 p-2.5 font-mono text-[10px] leading-relaxed text-ink-400 ring-1 ring-white/5">
+      <pre className="mt-2 h-44 overflow-auto rounded-lg bg-ink-950 p-2.5 font-mono text-[10px] leading-relaxed text-ink-400 ring-1 ring-ink-700">
         {gcode ? (
           <>
             {preview.head.join('\n')}
-            {preview.hidden > 0 ? `\n; … ${preview.hidden.toLocaleString()} lines hidden …\n` : '\n'}
+            {preview.hidden > 0
+              ? `\n; … ${preview.hidden.toLocaleString()} lines hidden …\n`
+              : '\n'}
             {preview.tail.join('\n')}
           </>
         ) : (
@@ -70,7 +72,7 @@ M107       ; laser off
           type="button"
           onClick={handleCopy}
           disabled={!canExport}
-          className="flex-1 rounded-md border border-white/5 bg-ink-850 px-2 py-1 text-[10px] font-medium text-ink-300 transition hover:border-laser-500/30 hover:text-laser-400 disabled:cursor-not-allowed disabled:text-ink-600"
+          className="flex-1 rounded-md border border-ink-700 bg-ink-850 px-2 py-1 text-[10px] font-medium text-ink-300 transition hover:border-laser-500/30 hover:text-laser-400 disabled:cursor-not-allowed disabled:text-ink-600"
         >
           {copied === 'ok' ? 'Copied' : copied === 'fail' ? 'Copy failed' : 'Copy all'}
         </button>

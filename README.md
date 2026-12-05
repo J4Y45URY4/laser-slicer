@@ -4,9 +4,9 @@ Browser-only image → laser G-code slicer for a **Creality Ender 3 (220 × 220 
 
 Drop a photo, tune the engraving, trace cut paths, preview on the bed, and export a `.gcode` file for the SD card. Everything runs locally in the browser — no uploads, no accounts, no backend.
 
-> **Status: Phase 3 — vector cutting.** Image import, placement, five dither modes, live burn preview, run-length toolpaths, threshold-traced cut passes, three output flavors and `.gcode` export all work. See [Progress](#progress) for the full roadmap and `IMPLEMENTATION_PLAN.md` for the architecture.
+> **Status: 0.4.0 release candidate.** The GitHub Pages build has been verified locally. Public deployment and target-machine timing are pending.
 >
-> Try it instantly with the generated test card: **`/?demo=1`** or the **Load demo test card** button.
+> Try the generated test card with **Try a sample image** or append **?demo=1** to the app URL.
 
 ---
 
@@ -20,7 +20,7 @@ npm run test     # unit tests
 npm run lint
 ```
 
-Node 20.19+ or 22.12+ (developed on Node 23.2).
+The release workflow uses Node 22. Use Node 22.13 or newer within that major version.
 
 ---
 
@@ -37,6 +37,15 @@ If you flashed Marlin with `LASER_FEATURE`, switch the output flavor to **Marlin
 
 ---
 
+## RepRapFirmware output
+
+If a known-good file begins with **M452** and places laser power on the **G1**
+motion lines, select **RepRapFirmware** in **Machine settings → Output flavor**.
+Enter the controller pin exactly as configured, including its polarity prefix
+if present, and match its PWM frequency and S-max. Switching to this mode
+turns automatic homing and focus moves off. Home the machine separately if
+required and confirm the focus before starting.
+
 ## Safety
 
 - Wear laser-rated goggles matched to your wavelength.
@@ -48,6 +57,53 @@ If you flashed Marlin with `LASER_FEATURE`, switch the output flavor to **Marlin
 This tool generates G-code only. You are responsible for verifying it before running it on hardware.
 
 ---
+
+## Arrange a job
+
+Use **Add images** or drop image files directly on the work bed. Use **Add text**
+to create an editable text object. Select an item on the bed or in **Artwork**,
+drag it to move it, or use a corner handle to resize it. Drag the round handle to rotate, hold Shift to snap to 15-degree increments, or enter an angle in **Size & position**. Double-click a text object
+to edit its wording.
+
+Use **Engrave selected artwork** to choose which items engrave. In **Cut paths**,
+select **Do not cut**, **Trace the artwork**, or **Cut a rectangle around it** for
+each item. The rectangle follows the item's placement and size. Engraving and
+cut machine settings apply to the whole job.
+
+## Engrave in both directions
+
+**Bidirectional engraving** is enabled by default under **Engraving**. It plans the direction of all occupied scan lines together and compares sweeps
+from either end of the artwork.
+Blank rows and gaps are crossed with the laser off. Turn the option off to
+engrave every row left to right.
+
+## Scan direction and drawn cuts
+
+With **Engraving → Scan direction → Auto** and bidirectional engraving enabled,
+LaserSlicer compares X and Y routes for each artwork item using burn speed,
+laser-off travel and switching time. The pixel grid and artwork orientation stay
+fixed. Auto uses X when dot pitch and line spacing differ, so it does not change
+the programmed track spacing. Select X or Y to force that scan axis.
+
+Use **Draw cut** above the work bed and drag a rectangle, ellipse, triangle, or
+freehand outline on the grid. Releasing closes the shape. Switch back to
+**Select artwork** to move images or text, and use **Cut paths** to remove drawn
+shapes or change speed and passes. Drawn shapes can be exported on their own.
+
+For an existing image or text, select it and choose **Sticker outline (outside
+only)** under **Cut paths**. Set the sticker margin and threshold as needed.
+Interior holes are excluded. Disconnected silhouettes remain separate unless
+their margins meet. Closed cuts can start at a different point on the same
+outline to shorten approaches. Their shape and order are preserved. Check the
+teal cut lines before exporting.
+
+## Engrave several surfaces
+
+Open **Engraving surfaces** and add a named surface for each flat workpiece.
+Assign the artwork that sits on each surface, then set its power, speed and
+engraving pattern. Enable any combination of surfaces for one export.
+Unassigned artwork uses the main engraving settings. Artwork positions and cut
+settings are controlled separately, and all surfaces share the machine focus height.
 
 ## What works today
 
@@ -63,7 +119,7 @@ This tool generates G-code only. You are responsible for verifying it before run
 | Run-length toolpaths, stats, time estimate | ✅ Phase 2 |
 | G-code serialization (fan / Marlin / GRBL) + export/copy | ✅ Phase 2 |
 | Marching-squares cut tracing + contour preview | ✅ Phase 3 |
-| Head simulation, presets, PWA | ⏳ Phase 4–5 |
+| Toolpath simulation | Available; measured machine timing pending |
 
 ---
 
@@ -75,8 +131,8 @@ This tool generates G-code only. You are responsible for verifying it before run
 | **1 — Raster preview** | ✅ Complete | `81585e2` |
 | **2 — G-code engine** | ✅ Complete | `871e839` |
 | **3 — Vector cutting** | ✅ Complete | `e347963` |
-| **4 — Simulation** | ⏳ Next | — |
-| **5 — Polish** | ⏳ Planned | — |
+| **4 — Simulation** | Playback available; machine timing pending | — |
+| **5 — Polish** | Implemented | — |
 | **6 — Release** | ⏳ Planned | — |
 
 ### ✅ Phase 0 — Scaffold (`0676b64`)
@@ -148,47 +204,46 @@ This tool generates G-code only. You are responsible for verifying it before run
 
 **Key files:** `src/lib/trace.ts`, `src/lib/cut.ts`, `src/lib/gcode.ts`, `src/lib/estimate.ts`, `src/lib/raster.ts`, `src/workers/slicer.worker.ts`, `src/components/preview/PreviewStage.tsx`, `src/components/preview/render.ts`, `src/components/panels/CutPanel.tsx`, `src/components/output/StatsPanel.tsx`.
 
-### ⏳ Phase 4 — Simulation
+### Phase 4 — Toolpath simulation
 
-**Already in place:** Z/focus, homing, power scale, feed clamping, out-of-bed and Z warnings, cut contour preview and the split-phase raster/cut ETA.
+Choose **Simulate toolpath** on the work bed. Play, pause, or scrub through the
+exported engraving moves, cut passes, Z moves, and final park move. The head and
+active line distinguish engraving, cutting, and laser-off travel. Change playback
+speed without changing the G-code.
 
-**Work items**
+The estimate uses emitted coordinates, clamped feed rates, and the **Laser toggle
+delay** in **Machine settings**. The default delay is 0.15 seconds per transition.
+Homing time, acceleration, and firmware delays are outside the estimate. The
+head starts at the job origin. A measured dry run with laser emission disabled is
+still needed to verify timing on the target machine.
 
-- Animate a head marker along the full toolpath (raster + cut) with play/pause, scrub, and speed multiplier.
-- Show travel-only passes distinctly so laser-off movement is obvious.
-- Validate the ETA against a measured dry run; make the 0.15 s toggle allowance configurable.
-- Add remaining machine warnings: feed above board limits, S-range mismatch, homing disabled, empty job, cut without raster.
+### Phase 5 — Workspace polish
 
-**Key files:** `src/components/preview/*`, `src/lib/estimate.ts`, `src/lib/gcode.ts`, `src/components/panels/MachinePanel.tsx`.
+- **Job presets** save engraving and cut settings. **Surface presets** save a
+  workpiece's engraving power, speed and pattern. Presets stay in this browser.
+- **Undo** and **Redo** cover artwork edits, removal, placement and settings.
+  Use the workspace buttons or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. Artwork and its
+  edit history are kept for the current session.
+- On phones, use **Setup**, **Work bed** and **Output** to move between views.
+  The workspace supports keyboard navigation, visible focus and reduced motion.
+- An HTTPS or localhost production build caches the app, worker and fonts for
+  use offline. Open it online once and wait for **Ready to use offline** in
+  Setup. Install from the browser's menu or use the install button when offered.
 
-### ⏳ Phase 5 — Polish
+### Phase 6 — Release
 
-**Already in place:** settings persistence, bed presets, local image import, demo card, basic empty/error states.
+- GitHub Pages workflow builds for the configured URL path, runs lint and tests,
+  and checks the compiled assets after deployment.
+- [Release notes and the machine checklist](RELEASE.md) cover the browser smoke
+  test, machine timing acceptance, and publishing the 0.4.0 release.
+- The public deployment and target-machine timing test are pending.
 
-**Work items**
-
-- Save/load **job presets** (material, power, feed, passes) and restore defaults per preset.
-- Dedicated **mobile tabs** (Image / Preview / Output); current layout is a desktop three-column grid.
-- Accessibility pass: keyboard navigation, focus-visible rings, labelled controls, contrast, reduced motion.
-- PWA manifest + service worker for offline install.
-- Undo for destructive actions and clearer toasts/feedback.
-
-**Key files:** `src/App.tsx`, `src/components/layout/*`, `src/components/ui/*`, `src/store/useSlicerStore.ts`, new `src/pwa/*`.
-
-### ⏳ Phase 6 — Release
-
-- Manual machine checklist: air assist, low power, scrap material, laser-off travel, origin, orientation.
-- GitHub Pages workflow (base-path handling for a static build).
-- Hosted-build verification and final documentation pass.
-- Version tag and release notes.
-
-### Known limitations (v0.3)
+### Known limitations
 
 - Cut paths trace the **raster grid resolution** (0.15 mm default), not native vector source pixels; detail below one cell is lost.
 - No kerf compensation/offsetting yet — the traced line is the cut line.
-- ETA is a conservative model (0.15 s per laser on/off toggle, no acceleration or junction limits).
-- No head simulation, job presets or PWA yet.
-- Only the source image is processed; there is no undo stack, and the image is not restored after reload (settings are).
+- ETA uses exported speeds and a configurable switching allowance. It excludes homing time and acceleration.
+- Artwork and history are cleared on reload. Settings and presets are saved in the browser.
 - The G-code panel shows header, first burns and footer only — full files can be several MB.
 
 ---

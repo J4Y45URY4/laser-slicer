@@ -1,15 +1,28 @@
+import { flattenCut } from '@/lib/drawnCut'
+import { stickerGrid, stickerMask } from '@/lib/sticker'
+import { TOGGLE_SECONDS } from '@/lib/estimate'
 import { tuneLuminance } from '@/lib/adjust'
-import { measureCutPath } from '@/lib/cut'
-import { MAX_GRID_CELLS } from '@/lib/defaults'
+import { measureCutPath, optimizeCutEntries } from '@/lib/cut'
+import { FLAVOR_INFO, MAX_GRID_CELLS } from '@/lib/defaults'
 import { ditherLuminance } from '@/lib/dither'
-import { estimateJobSeconds } from '@/lib/estimate'
-import { buildGcode, gcodeByteLength, powerToS } from '@/lib/gcode'
-import { computeGridSize, placementOverflow, resolvePlacement } from '@/lib/placement'
+import { buildSimulatedGcode, gcodeByteLength, powerToS, Z_FEED_MM_MIN } from '@/lib/gcode'
+import {
+  artworkFrame,
+  artworkGeometry,
+  computeGridSize,
+  placementOverflow,
+  resolvePlacement,
+} from '@/lib/placement'
 import { levelsToRgba, rgbaToLuminance } from '@/lib/preview'
-import { buildRasterPath } from '@/lib/raster'
-import { traceCutContours } from '@/lib/trace'
-import type { PlacementRect, SliceSettings, SliceStats } from '@/lib/types'
-import type { SliceRequest, WorkerRequest, WorkerResponse } from './protocol'
+import {
+  buildRasterPath,
+  optimizeRasterPath,
+  type RasterPathOptions,
+  type RasterSegment,
+} from '@/lib/raster'
+import { buildCutMask, traceBinaryCutMask, traceCutContours } from '@/lib/trace'
+import type { PlacementRect, SliceStats } from '@/lib/types'
+import type { ArtworkPreview, SliceRequest, WorkerRequest, WorkerResponse } from './protocol'
 
 interface WorkerScope {
   onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null
@@ -62,242 +75,375 @@ function drawRotated(
   image: ImageBitmap,
   cols: number,
   rows: number,
-  rotationDeg: SliceSettings['placement']['rotationDeg'],
+  geometry: ReturnType<typeof artworkGeometry>,
 ): void {
   ctx.save()
-  switch (rotationDeg) {
-    case 90:
-      ctx.translate(cols, 0)
-      ctx.rotate(Math.PI / 2)
-      ctx.drawImage(image, 0, 0, rows, cols)
-      break
-    case 180:
-      ctx.translate(cols, rows)
-      ctx.rotate(Math.PI)
-      ctx.drawImage(image, 0, 0, cols, rows)
-      break
-    case 270:
-      ctx.translate(0, rows)
-      ctx.rotate(-Math.PI / 2)
-      ctx.drawImage(image, 0, 0, rows, cols)
-      break
-    default:
-      ctx.drawImage(image, 0, 0, cols, rows)
-      break
-  }
+  ctx.translate(cols / 2, rows / 2)
+  ctx.scale(cols / geometry.boundsWidth, rows / geometry.boundsHeight)
+  ctx.rotate(geometry.radians)
+  ctx.drawImage(image, -geometry.width / 2, -geometry.height / 2, geometry.width, geometry.height)
   ctx.restore()
 }
 
+/** Clip the empty corners of a rotated raster, including when inversion is enabled. */
+function rotationCoverage(
+  cols: number,
+  rows: number,
+  geometry: ReturnType<typeof artworkGeometry>,
+) {
+  const { cosine, sine, width, height, boundsWidth, boundsHeight } = geometry
+  if (cosine === 0 || sine === 0) return undefined
+  const coverage = new Uint8Array(cols * rows)
+  const stepX = boundsWidth / cols
+  const stepY = boundsHeight / rows
+  for (let row = 0; row < rows; row++) {
+    const y = (row + 0.5) * stepY - boundsHeight / 2
+    for (let col = 0; col < cols; col++) {
+      const x = (col + 0.5) * stepX - boundsWidth / 2
+      if (
+        Math.abs(x * cosine + y * sine) <= width / 2 &&
+        Math.abs(y * cosine - x * sine) <= height / 2
+      ) {
+        coverage[row * cols + col] = 1
+      }
+    }
+  }
+  return coverage
+}
+
 async function handleSlice(request: SliceRequest): Promise<void> {
-  const { jobId, image, settings, sourceName } = request
+  const { jobId, objects, cutShapes, settings, sourceName } = request
 
   try {
-    const rect = resolvePlacement(settings.bed, settings.placement, {
-      width: image.width,
-      height: image.height,
-    })
-    if (!rect) throw new Error('The image has no usable dimensions.')
+    const stats = emptyStats(0)
+    const warnings = stats.warnings
+    const layers: ArtworkPreview[] = []
+    const segments: RasterSegment[] = []
+    const contours: Float32Array[] = []
+    const activeSurfaces = new Map<
+      string,
+      NonNullable<SliceRequest['objects'][number]['surface']>
+    >()
+    let rasterBurn = 0
+    let rasterTravel = 0
+    let rasterEndX = 0
+    let rasterEndY = 0
+    let bounds: ReturnType<typeof boundsOf> | null = null
 
-    const grid = computeGridSize(rect, settings.raster)
-    if (!grid) throw new Error('Could not compute a raster grid.')
+    function addBounds(next: ReturnType<typeof boundsOf>) {
+      bounds = bounds
+        ? {
+            minX: Math.min(bounds.minX, next.minX),
+            minY: Math.min(bounds.minY, next.minY),
+            maxX: Math.max(bounds.maxX, next.maxX),
+            maxY: Math.max(bounds.maxY, next.maxY),
+          }
+        : next
+    }
 
-    if (grid.cells > MAX_GRID_CELLS) {
-      throw new Error(
-        `Grid is ${grid.cells.toLocaleString()} cells, above the 16 M guard. Raise the pitch or shrink the image.`,
+    for (const shape of cutShapes) {
+      for (const { x, y } of shape.points) {
+        addBounds({ minX: x, minY: y, maxX: x, maxY: y })
+      }
+      if (!settings.cut.enabled) continue
+      const path = flattenCut(shape.points)
+      contours.push(path)
+      stats.cutContours++
+      stats.cutPoints += shape.points.length
+    }
+
+    for (const object of objects) {
+      const { image, placement } = object
+      const size = { width: image.width, height: image.height }
+      const rect = resolvePlacement(settings.bed, placement, size)
+      if (!rect) throw new Error('An artwork item has no usable dimensions.')
+      const geometry = artworkGeometry(placement, size)
+      addBounds(boundsOf(rect))
+
+      const overflow = placementOverflow(rect, settings.bed)
+      if (overflow)
+        warnings.push(`Artwork extends ${overflow.total.toFixed(1)} mm outside the bed.`)
+      const surface = object.surface
+      const raster = surface
+        ? {
+            ...settings.raster,
+            powerPct: surface.powerPct,
+            feedMmMin: surface.feedMmMin,
+            mode: surface.mode,
+          }
+        : settings.raster
+      const engrave = raster.enabled && object.engrave && surface?.enabled !== false
+      if (engrave && surface && surface.feedMmMin > settings.machine.maxFeedMmMin) {
+        warnings.push(
+          'Surface "' +
+            (surface.name.trim() || 'Unnamed surface') +
+            '" speed was limited by the machine maximum.',
+        )
+      }
+      const cut = settings.cut.enabled ? object.cut : 'none'
+      const grid =
+        engrave || cut === 'outline' || cut === 'sticker'
+          ? computeGridSize(rect, settings.raster)
+          : null
+      if (grid && stats.rasterCells + grid.cells > MAX_GRID_CELLS) {
+        throw new Error(
+          'The job exceeds 16 million grid cells. Increase dot pitch or reduce artwork size.',
+        )
+      }
+      if (grid) stats.rasterCells += grid.cells
+      const { cols, rows } = grid ?? { cols: 0, rows: 0 }
+      const coverage = grid ? rotationCoverage(cols, rows, geometry) : undefined
+      let preview: ImageData | null = null
+      let levels: Uint8Array | null = null
+      let toned: Float32Array | null = null
+      let itemContours: Float32Array[] = []
+      if (grid) {
+        const canvas = new OffscreenCanvas(cols, rows)
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })
+        if (!ctx) throw new Error('Canvas 2D is unavailable in this browser.')
+
+        // Paper is white; transparent source pixels read as unburned.
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, cols, rows)
+        ctx.imageSmoothingEnabled = true
+        ctx.imageSmoothingQuality = 'high'
+        drawRotated(ctx, image, cols, rows, geometry)
+
+        const pixels = ctx.getImageData(0, 0, cols, rows)
+        const luminance = new Float32Array(cols * rows)
+        rgbaToLuminance(pixels.data, luminance)
+
+        toned = tuneLuminance(luminance, {
+          brightness: settings.raster.brightness,
+          contrast: settings.raster.contrast,
+          gamma: settings.raster.gamma,
+        })
+
+        if (engrave) {
+          const dithered = ditherLuminance(toned, cols, rows, {
+            mode: raster.mode,
+            serpentine: settings.raster.serpentine,
+            levels: raster.quantizeLevels,
+            invert: settings.raster.invert,
+          })
+          levels = dithered.data
+          if (coverage) {
+            for (let i = 0; i < coverage.length; i++) {
+              if (!coverage[i]) levels[i] = 0
+            }
+          }
+
+          preview = new ImageData(cols, rows)
+          levelsToRgba(dithered.data, dithered.levels, preview.data)
+
+          let burnCells = 0
+          for (let i = 0; i < dithered.data.length; i++) {
+            if (dithered.data[i] > 0) burnCells++
+          }
+          stats.burnCells += burnCells
+        }
+      }
+
+      if (cut === 'outline' && toned) {
+        const traced = traceCutContours(toned, cols, rows, rect, {
+          threshold: settings.cut.threshold,
+          invert: settings.cut.invert,
+          simplifyMm: settings.cut.simplifyMm,
+          coverage,
+        })
+        itemContours = traced.contours
+        if (traced.truncated) warnings.push('An outline was truncated at the contour limit.')
+        if (!itemContours.length)
+          warnings.push('An artwork outline is empty. Adjust the cut threshold.')
+      } else if (cut === 'sticker' && toned) {
+        const margin = Math.max(0, Math.min(10, settings.cut.stickerMarginMm ?? 1))
+        const expanded = stickerGrid(rect, cols, rows, margin)
+        if (expanded.cols * expanded.rows > MAX_GRID_CELLS) {
+          throw new Error(
+            'Sticker outline is too large at this detail. Increase dot pitch or reduce size or margin.',
+          )
+        }
+        const mask = buildCutMask(toned, settings.cut.threshold, settings.cut.invert, coverage)
+        const traced = traceBinaryCutMask(
+          stickerMask(mask, cols, rows, expanded, margin),
+          expanded.cols,
+          expanded.rows,
+          expanded.rect,
+          settings.cut,
+        )
+        itemContours = traced.contours
+        if (traced.truncated) warnings.push('A sticker outline was truncated at the contour limit.')
+        if (!itemContours.length)
+          warnings.push('No sticker outline was found. Adjust the cut threshold.')
+      } else if (cut === 'frame') {
+        itemContours = [artworkFrame(rect, geometry)]
+      }
+
+      if (cut === 'sticker') {
+        let outside = false
+        for (const contour of itemContours) {
+          for (let i = 0; i < contour.length; i += 2) {
+            const x = contour[i]
+            const y = contour[i + 1]
+            addBounds({ minX: x, minY: y, maxX: x, maxY: y })
+            outside ||= x < 0 || x > settings.bed.widthMm || y < 0 || y > settings.bed.heightMm
+          }
+        }
+        if (outside)
+          warnings.push(
+            'A sticker outline extends outside the bed. Move or resize the artwork or reduce its margin.',
+          )
+      }
+      stats.cutContours += itemContours.length
+      stats.cutPoints += itemContours.reduce((sum, contour) => sum + contour.length / 2, 0)
+      if (stats.cutContours > 20_000 || stats.cutPoints > 250_000) {
+        throw new Error(
+          'This job contains too many cut points. Increase outline simplification or use fewer outlines.',
+        )
+      }
+      for (const contour of itemContours) contours.push(contour)
+      layers.push({ id: object.id, rect, placement, size, raster: preview, contours: itemContours })
+
+      if (levels) {
+        const machine = settings.machine
+        const effectiveScale = machine.sMax * machine.powerScale
+        const axis = raster.scanAxis ?? 'auto'
+        // Swapping unequal pitches changes the track spacing and distance per cell.
+        const compareAxes =
+          axis === 'auto' && Math.abs(raster.dotPitchMm - raster.lineSpacingMm) < 1e-9
+        const firstCut =
+          settings.cut.enabled && powerToS(settings.cut.powerPct, machine) > 0
+            ? contours[0]
+            : undefined
+        const options: RasterPathOptions = {
+          dotPitchMm: raster.dotPitchMm,
+          lineSpacingMm: raster.lineSpacingMm,
+          levels: raster.mode === 'grayscale' ? raster.quantizeLevels : 2,
+          powerPct: raster.powerPct,
+          minPowerPct: raster.minPowerPct,
+          serpentine: raster.serpentine,
+          start: { x: rasterEndX, y: rasterEndY },
+          finish:
+            object === objects.at(-1)
+              ? { x: firstCut?.[0] ?? 0, y: firstCut?.[1] ?? 0 }
+              : undefined,
+          minimumCommandPower: effectiveScale > 0 ? 5000 / effectiveScale : Infinity,
+          returnToOrigin: false,
+          axis: compareAxes && raster.serpentine ? undefined : axis === 'y' ? 'y' : 'x',
+        }
+        const path = raster.serpentine
+          ? optimizeRasterPath(levels, cols, rows, rect, options, {
+              burnFeed: Math.max(1, Math.round(Math.min(raster.feedMmMin, machine.maxFeedMmMin))),
+              travelFeed: Math.max(
+                1,
+                Math.round(Math.min(machine.travelFeedMmMin, machine.maxFeedMmMin)),
+              ),
+              switchSeconds: machine.toggleDelaySeconds ?? TOGGLE_SECONDS,
+            })
+          : buildRasterPath(levels, cols, rows, rect, options)
+        for (const segment of path.segments) {
+          if (surface) segment.feedMmMin = surface.feedMmMin
+          segments.push(segment)
+        }
+        rasterBurn += path.burnLengthMm
+        rasterTravel += path.travelLengthMm
+        rasterEndX = path.endX
+        rasterEndY = path.endY
+        if (path.burnLengthMm > 0) {
+          if (surface) activeSurfaces.set(surface.id, surface)
+        }
+      }
+      image.close()
+    }
+
+    if (stats.rasterCells > 4_000_000)
+      warnings.push('Large job. The preview may take longer to update.')
+    const { machine, raster, cut } = settings
+    const cutPasses = Math.max(1, Math.round(cut.passes))
+    const cutActive = cut.enabled && contours.length > 0 && powerToS(cut.powerPct, machine) > 0
+    if (!segments.length && !cutActive) warnings.push('This job has no engraving or cutting moves.')
+    else if (!segments.length) warnings.push('This is a cut-only job. No artwork will be engraved.')
+    if (contours.length && !cutActive) warnings.push('Cut power maps to S0; cut moves are skipped.')
+    if (cutActive && cut.liftZMm > 0 && machine.focusZMm <= 0) {
+      warnings.push('Z hop needs a focus height above 0; hops are skipped.')
+    }
+    if (!machine.homeXY)
+      warnings.push('XY homing is off. Confirm the machine origin before running.')
+    if (machine.sMax !== FLAVOR_INFO[machine.flavor].sMax) {
+      warnings.push(
+        'S-max differs from the output mode default. Confirm the range used by your controller.',
       )
     }
-
-    const overflow = placementOverflow(rect, settings.bed)
-    const warnings: string[] = []
-    if (overflow) {
-      warnings.push(`Placement is ${overflow.total.toFixed(1)} mm outside the bed.`)
-    }
-    if (grid.cells > 4_000_000) {
-      warnings.push('Very large grid — slicing and preview may feel slow.')
-    }
-    if (!settings.raster.enabled && !settings.cut.enabled) {
-      warnings.push('Raster and cut are both off; the job would be empty.')
+    if (
+      machine.travelFeedMmMin > machine.maxFeedMmMin ||
+      (segments.some((segment) => segment.feedMmMin === undefined) &&
+        raster.feedMmMin > machine.maxFeedMmMin) ||
+      (cutActive && cut.feedMmMin > machine.maxFeedMmMin)
+    ) {
+      warnings.push('One or more speeds exceed the machine maximum and will be limited.')
     }
 
-    const stats = emptyStats(grid.cells)
-    stats.warnings = warnings
-
-    const { cols, rows } = grid
-    let preview: ImageData | null = null
-    let levels: Uint8Array | null = null
-    let contours: Float32Array[] = []
-    let toned: Float32Array | null = null
-
-    if (settings.raster.enabled || settings.cut.enabled) {
-      const canvas = new OffscreenCanvas(cols, rows)
-      const ctx = canvas.getContext('2d', { willReadFrequently: true })
-      if (!ctx) throw new Error('Canvas 2D is unavailable in this browser.')
-
-      // Paper is white; transparent source pixels read as unburned.
-      ctx.fillStyle = '#ffffff'
-      ctx.fillRect(0, 0, cols, rows)
-      ctx.imageSmoothingEnabled = true
-      ctx.imageSmoothingQuality = 'high'
-      drawRotated(ctx, image, cols, rows, settings.placement.rotationDeg)
-
-      const pixels = ctx.getImageData(0, 0, cols, rows)
-      const luminance = new Float32Array(cols * rows)
-      rgbaToLuminance(pixels.data, luminance)
-
-      toned = tuneLuminance(luminance, {
-        brightness: settings.raster.brightness,
-        contrast: settings.raster.contrast,
-        gamma: settings.raster.gamma,
-      })
-
-      if (settings.raster.enabled) {
-        const dithered = ditherLuminance(toned, cols, rows, {
-          mode: settings.raster.mode,
-          serpentine: settings.raster.serpentine,
-          levels: settings.raster.quantizeLevels,
-          invert: settings.raster.invert,
+    const travelFeed = Math.max(
+      1,
+      Math.round(Math.min(machine.travelFeedMmMin, machine.maxFeedMmMin)),
+    )
+    const hop = machine.focusZMm > 0 ? Math.min(10, cut.liftZMm) : 0
+    const routedContours = cutActive
+      ? optimizeCutEntries(contours, {
+          passes: cutPasses,
+          startX: rasterEndX,
+          startY: rasterEndY,
+          hopDistance: (2 * hop * travelFeed) / Z_FEED_MM_MIN,
         })
-        levels = dithered.data
-
-        preview = new ImageData(cols, rows)
-        levelsToRgba(dithered.data, dithered.levels, preview.data)
-
-        let burnCells = 0
-        for (let i = 0; i < dithered.data.length; i++) {
-          if (dithered.data[i] > 0) burnCells++
-        }
-        stats.burnCells = burnCells
-      }
-    }
-
-    if (settings.cut.enabled && toned) {
-      const traced = traceCutContours(toned, cols, rows, rect, {
-        threshold: settings.cut.threshold,
-        invert: settings.cut.invert,
-        simplifyMm: settings.cut.simplifyMm,
-      })
-      contours = traced.contours
-      stats.cutContours = contours.length
-      stats.cutPoints = contours.reduce((sum, contour) => sum + contour.length / 2, 0)
-
-      if (traced.truncated) {
-        warnings.push(
-          'Cut mask is very complex; contours were capped. Raise the threshold, simplify more, or shrink the image.',
-        )
-      }
-      if (contours.length === 0) {
-        warnings.push(
-          `No cut contours at threshold ${settings.cut.threshold}. Lower the threshold or disable cutting.`,
-        )
-      }
-      if (powerToS(settings.cut.powerPct, settings.machine) <= 0) {
-        warnings.push('Cut power maps to S0; cut moves are skipped for safety.')
-      }
-      if (settings.cut.liftZMm > 0 && settings.machine.focusZMm <= 0) {
-        warnings.push('Z hop is enabled but focus Z is 0; hops are skipped. Set a focus height first.')
-      }
-    }
-
-    const path = levels
-      ? buildRasterPath(levels, cols, rows, rect, {
-          dotPitchMm: settings.raster.dotPitchMm,
-          lineSpacingMm: settings.raster.lineSpacingMm,
-          levels: settings.raster.mode === 'grayscale' ? settings.raster.quantizeLevels : 2,
-          powerPct: settings.raster.powerPct,
-          minPowerPct: settings.raster.minPowerPct,
-          serpentine: settings.raster.serpentine,
-          returnToOrigin: false,
-        })
-      : {
-          segments: [],
-          burnLengthMm: 0,
-          travelLengthMm: 0,
-          endX: 0,
-          endY: 0,
-        }
-
-    const cutPasses = Math.max(1, Math.round(settings.cut.passes))
-    const cutActive =
-      settings.cut.enabled &&
-      contours.length > 0 &&
-      powerToS(settings.cut.powerPct, settings.machine) > 0
-
+      : contours
     const cutPath = cutActive
-      ? measureCutPath(contours, cutPasses, path.endX, path.endY, false)
+      ? measureCutPath(routedContours, cutPasses, rasterEndX, rasterEndY, false)
       : {
           burnLengthMm: 0,
           travelLengthMm: 0,
           toggles: 0,
           pointCount: 0,
-          endX: path.endX,
-          endY: path.endY,
+          endX: rasterEndX,
+          endY: rasterEndY,
         }
 
     const parkLengthMm = Math.hypot(cutPath.endX, cutPath.endY)
-    const rasterFeed = Math.min(settings.raster.feedMmMin, settings.machine.maxFeedMmMin)
-    const cutFeed = Math.min(settings.cut.feedMmMin, settings.machine.maxFeedMmMin)
-    const travelFeed = Math.min(settings.machine.travelFeedMmMin, settings.machine.maxFeedMmMin)
 
-    stats.rasterSegments = path.segments.length
-    stats.burnLengthMm = path.burnLengthMm + cutPath.burnLengthMm
-    stats.travelLengthMm = path.travelLengthMm + cutPath.travelLengthMm + parkLengthMm
+    stats.rasterSegments = segments.length
+    stats.burnLengthMm = rasterBurn + cutPath.burnLengthMm
+    stats.travelLengthMm = rasterTravel + cutPath.travelLengthMm + parkLengthMm
     stats.cutLengthMm = cutActive ? cutPath.burnLengthMm : 0
-
-    const phases: Array<{ burnLengthMm: number; travelLengthMm: number; burnFeedMmMin: number }> =
-      []
-    if (path.segments.length > 0) {
-      phases.push({
-        burnLengthMm: path.burnLengthMm,
-        travelLengthMm: path.travelLengthMm,
-        burnFeedMmMin: rasterFeed,
-      })
-    }
-    if (cutActive) {
-      phases.push({
-        burnLengthMm: cutPath.burnLengthMm,
-        travelLengthMm: cutPath.travelLengthMm + parkLengthMm,
-        burnFeedMmMin: cutFeed,
-      })
-    } else if (phases.length > 0) {
-      const last = phases[phases.length - 1]
-      last.travelLengthMm += parkLengthMm
-    }
-
-    stats.estimatedSeconds = estimateJobSeconds({
-      phases,
-      travelFeedMmMin: travelFeed,
-      laserToggles: path.segments.length * 2 + cutPath.toggles,
-    })
 
     if (jobId !== activeJob) return
 
-    // Paint the preview before serializing; a large file can take a moment and
-    // the operator should see the burn pattern immediately.
-    const previewContours = contours.map((contour) => contour.slice())
-    const transfer: Transferable[] = previewContours.map(
-      (contour) => contour.buffer as ArrayBuffer,
-    )
-    if (preview) transfer.push(preview.data.buffer as ArrayBuffer)
+    const previewLayers = layers.map((layer) => ({
+      ...layer,
+      contours: layer.contours.map((contour) => contour.slice()),
+    }))
+    const transfer: Transferable[] = []
+    for (const layer of previewLayers) {
+      if (layer.raster) transfer.push(layer.raster.data.buffer as ArrayBuffer)
+      for (const contour of layer.contours) transfer.push(contour.buffer as ArrayBuffer)
+    }
+    scope.postMessage({ type: 'preview', jobId, layers: previewLayers, bounds, stats }, transfer)
 
-    scope.postMessage(
-      {
-        type: 'preview',
-        jobId,
-        raster: preview,
-        contours: previewContours,
-        bounds: boundsOf(rect),
-        stats,
-      },
-      transfer,
-    )
-
-    const gcode = buildGcode({
+    const { gcode, timeline, seconds, truncated } = buildSimulatedGcode({
       settings,
-      source: { name: sourceName, width: image.width, height: image.height },
-      segments: path.segments,
-      contours,
+      source: {
+        name: sourceName,
+        width: layers[0]?.size.width ?? 0,
+        height: layers[0]?.size.height ?? 0,
+      },
+      segments,
+      surfaces: [...activeSurfaces.values()],
+      contours: routedContours,
       stats,
     })
+    stats.estimatedSeconds = seconds
+    if (truncated)
+      warnings.push(
+        'This job has too many moves for playback. The time estimate and export are still available.',
+      )
     stats.gcodeBytes = gcodeByteLength(gcode)
     if (stats.gcodeBytes > 32 * 1024 * 1024) {
       stats.warnings.push(
@@ -305,7 +451,10 @@ async function handleSlice(request: SliceRequest): Promise<void> {
       )
     }
 
-    scope.postMessage({ type: 'gcode', jobId, gcode, stats })
+    scope.postMessage(
+      { type: 'gcode', jobId, gcode, stats, timeline },
+      timeline ? [timeline.data.buffer as ArrayBuffer] : [],
+    )
   } catch (error) {
     if (jobId === activeJob) {
       scope.postMessage({
@@ -315,6 +464,6 @@ async function handleSlice(request: SliceRequest): Promise<void> {
       })
     }
   } finally {
-    image.close()
+    for (const { image } of objects) image.close()
   }
 }

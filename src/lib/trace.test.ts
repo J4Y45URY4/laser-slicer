@@ -48,11 +48,19 @@ function signedArea(contour: Float32Array): number {
   const count = contour.length / 2
   for (let i = 0; i < count; i++) {
     const next = (i + 1) % count
-    sum +=
-      contour[i * 2] * contour[next * 2 + 1] - contour[next * 2] * contour[i * 2 + 1]
+    sum += contour[i * 2] * contour[next * 2 + 1] - contour[next * 2] * contour[i * 2 + 1]
   }
   return sum / 2
 }
+
+describe('rotation coverage', () => {
+  it('excludes the empty corners even when cuts are inverted', () => {
+    const lum = Float32Array.from([1, 1, 0, 1])
+    expect(Array.from(buildCutMask(lum, 128, true, Uint8Array.from([0, 1, 1, 0])))).toEqual([
+      0, 1, 0, 0,
+    ])
+  })
+})
 
 describe('buildCutMask', () => {
   it('marks pixels darker than the threshold', () => {

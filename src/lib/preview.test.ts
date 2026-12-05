@@ -12,16 +12,17 @@ describe('levelsToRgba', () => {
     expect(Array.from(out)).toEqual([0, 0, 0, 0])
   })
 
-  it('makes full levels warm and mostly opaque', () => {
+  it('makes full levels opaque black', () => {
     const out = new Uint8ClampedArray(4)
     levelsToRgba(Uint8Array.from([1]), 2, out)
-    expect(out[0]).toBe(255)
-    expect(out[3]).toBeGreaterThan(240)
+    expect(Array.from(out)).toEqual([0, 0, 0, 255])
   })
 
   it('scales alpha with grayscale level', () => {
-    const out = new Uint8ClampedArray(8)
+    const out = new Uint8ClampedArray(8).fill(255)
     levelsToRgba(Uint8Array.from([1, 3]), 5, out)
+    expect(Array.from(out.slice(0, 3))).toEqual([0, 0, 0])
+    expect(Array.from(out.slice(4, 7))).toEqual([0, 0, 0])
     expect(out[3]).toBeLessThan(out[7])
   })
 })

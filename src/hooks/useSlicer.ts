@@ -1,7 +1,9 @@
+import { artworkName } from '@/source/artwork'
+import { renderText } from '@/source/renderText'
 import { useEffect, useRef } from 'react'
 import { useSlicerStore } from '@/store/useSlicerStore'
 import { useSliceRuntimeStore } from '@/store/useSliceRuntimeStore'
-import type { WorkerRequest, WorkerResponse } from '@/workers/protocol'
+import type { SliceObject, WorkerRequest, WorkerResponse } from '@/workers/protocol'
 
 const DEBOUNCE_MS = 160
 
@@ -11,7 +13,9 @@ const DEBOUNCE_MS = 160
  */
 export function useSlicer(): void {
   const settings = useSlicerStore((state) => state.settings)
-  const image = useSlicerStore((state) => state.image)
+  const surfaces = useSlicerStore((state) => state.surfaces)
+  const cutShapes = useSlicerStore((state) => state.cutShapes)
+  const artwork = useSlicerStore((state) => state.artwork)
   const workerRef = useRef<Worker | null>(null)
   const jobRef = useRef(0)
 
@@ -28,13 +32,12 @@ export function useSlicer(): void {
       const runtime = useSliceRuntimeStore.getState()
       if (message.type === 'preview') {
         runtime.setResult({
-          raster: message.raster,
-          contours: message.contours,
+          layers: message.layers,
           bounds: message.bounds,
           stats: message.stats,
         })
       } else if (message.type === 'gcode') {
-        runtime.setGcode(message.gcode, message.stats)
+        runtime.setGcode(message.gcode, message.stats, message.timeline)
       } else if (message.type === 'error') {
         runtime.setError(message.message)
       }
@@ -56,7 +59,8 @@ export function useSlicer(): void {
     const worker = workerRef.current
     if (!worker) return
 
-    if (!image) {
+    const sources = artwork.filter((art) => art.kind === 'image' || art.text.content.trim())
+    if (!sources.length && !cutShapes.length) {
       useSliceRuntimeStore.getState().reset()
       return
     }
@@ -64,33 +68,55 @@ export function useSlicer(): void {
     let cancelled = false
     const jobId = ++jobRef.current
 
-    const timer = window.setTimeout(() => {
-      useSliceRuntimeStore.getState().markSlicing()
-
-      fetch(image.url)
-        .then((response) => response.blob())
-        .then((blob) => createImageBitmap(blob))
-        .then((bitmap) => {
-          if (cancelled) {
-            bitmap.close()
-            return
-          }
-          const request: WorkerRequest = {
-            type: 'slice',
-            jobId,
-            image: bitmap,
-            sourceName: image.name,
-            settings,
-          }
-          worker.postMessage(request, [bitmap])
-        })
-        .catch((error: unknown) => {
+    useSliceRuntimeStore.getState().markSlicing()
+    async function prepare() {
+      const objects: SliceObject[] = []
+      try {
+        const byId = new Map(surfaces.map((surface) => [surface.id, surface]))
+        for (const art of sources) {
+          const image =
+            art.kind === 'text'
+              ? await renderText(art.text)
+              : await fetch(art.image.url)
+                  .then((response) => response.blob())
+                  .then((blob) => createImageBitmap(blob))
+          objects.push({
+            id: art.id,
+            image,
+            placement: art.placement,
+            engrave: art.engrave,
+            surface: art.surfaceId ? byId.get(art.surfaceId) : undefined,
+            cut: art.cut,
+          })
           if (cancelled) return
-          const message =
-            error instanceof Error ? error.message : 'Could not decode that image.'
-          useSliceRuntimeStore.getState().setError(message)
-        })
-    }, DEBOUNCE_MS)
+        }
+        const sourceName =
+          sources.length === 1 && !cutShapes.length ? artworkName(sources[0]) : 'laser-artwork'
+        const request: WorkerRequest = {
+          type: 'slice',
+          jobId,
+          objects,
+          cutShapes,
+          sourceName,
+          settings,
+        }
+        worker?.postMessage(
+          request,
+          objects.map((object) => object.image),
+        )
+        objects.length = 0
+      } catch (error) {
+        if (!cancelled) {
+          useSliceRuntimeStore
+            .getState()
+            .setError(error instanceof Error ? error.message : 'Could not render the artwork.')
+        }
+      } finally {
+        for (const object of objects) object.image.close()
+      }
+    }
+
+    const timer = window.setTimeout(() => void prepare(), DEBOUNCE_MS)
 
     return () => {
       cancelled = true
@@ -100,5 +126,5 @@ export function useSlicer(): void {
         worker.postMessage({ type: 'cancel', jobId })
       }
     }
-  }, [settings, image])
+  }, [settings, artwork, surfaces, cutShapes])
 }

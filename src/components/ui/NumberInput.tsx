@@ -45,7 +45,7 @@ export function NumberInput({
 
   return (
     <div
-      className={`flex items-center overflow-hidden rounded-md bg-ink-850 ring-1 ring-white/5 transition focus-within:ring-laser-500/60 ${
+      className={`flex items-center overflow-hidden rounded-md bg-ink-850 ring-1 ring-ink-700 transition focus-within:ring-laser-500/60 ${
         disabled ? 'opacity-40' : ''
       }`}
     >

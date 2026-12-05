@@ -63,6 +63,13 @@ export const FLAVOR_INFO: Record<
     sMax: 255,
     blurb: 'Marlin compiled with LASER_FEATURE / laser spindle support.',
   },
+  rrf: {
+    label: 'RepRapFirmware laser (M452)',
+    short: 'RepRapFirmware',
+    sMax: 255,
+    blurb:
+      'Enter the laser pin from your controller configuration. Use the machine controls to home before starting if automatic homing is disabled.',
+  },
   grbl: {
     label: 'GRBL · M3/M5',
     short: 'GRBL',
@@ -94,6 +101,7 @@ export const DEFAULT_SETTINGS: SliceSettings = {
     gamma: 1,
     invert: false,
     serpentine: true,
+    scanAxis: 'auto',
     minPowerPct: 4,
     quantizeLevels: 16,
   },
@@ -105,6 +113,7 @@ export const DEFAULT_SETTINGS: SliceSettings = {
     powerPct: 35,
     feedMmMin: 600,
     simplifyMm: 0.08,
+    stickerMarginMm: 1,
     liftZMm: 0,
   },
   machine: {
@@ -113,6 +122,7 @@ export const DEFAULT_SETTINGS: SliceSettings = {
     powerScale: 100,
     travelFeedMmMin: 6000,
     maxFeedMmMin: 6000,
+    toggleDelaySeconds: 0.15,
     homeXY: true,
     homeZ: false,
     moveToFocusZ: false,

@@ -1,3 +1,4 @@
+import { artworkName } from '@/source/artwork'
 import { useCallback } from 'react'
 import { downloadText, gcodeFilename } from '@/export/download'
 import { useSlicerStore } from '@/store/useSlicerStore'
@@ -7,7 +8,11 @@ export function useExportGcode() {
   const canExport = useSliceRuntimeStore(
     (state) => state.gcode !== null && state.status !== 'slicing',
   )
-  const sourceName = useSlicerStore((state) => state.image?.name ?? 'job')
+  const sourceName = useSlicerStore((state) =>
+    state.artwork.length === 1 && !state.cutShapes.length
+      ? artworkName(state.artwork[0])
+      : 'laser-artwork',
+  )
   const filename = gcodeFilename(sourceName)
 
   const exportGcode = useCallback(() => {

@@ -1,12 +1,12 @@
 /** G-code dialect. `fan` works on a stock Ender 3 with the laser on the fan port. */
-export type Flavor = 'fan' | 'laser' | 'grbl'
+export type Flavor = 'fan' | 'laser' | 'grbl' | 'rrf'
 
 /** Raster conversion strategy. */
 export type RasterMode = 'floyd' | 'atkinson' | 'ordered' | 'threshold' | 'grayscale'
 
 export type Anchor = 'front-left' | 'center'
 
-export type RotationDeg = 0 | 90 | 180 | 270
+export type RotationDeg = number
 
 export type LaserTrigger = 'M3' | 'M4'
 
@@ -38,6 +38,7 @@ export interface RasterSettings {
   gamma: number
   invert: boolean
   serpentine: boolean
+  scanAxis?: 'auto' | 'x' | 'y'
   minPowerPct: number
   /** Only used by the `grayscale` mode. */
   quantizeLevels: number
@@ -53,6 +54,7 @@ export interface CutSettings {
   feedMmMin: number
   /** RDP simplification tolerance, in millimetres. */
   simplifyMm: number
+  stickerMarginMm?: number
   /** Z hop between contours, 0 disables hopping. */
   liftZMm: number
 }
@@ -65,6 +67,8 @@ export interface MachineSettings {
   powerScale: number
   travelFeedMmMin: number
   maxFeedMmMin: number
+  /** Estimated seconds per laser on/off transition. */
+  toggleDelaySeconds?: number
   homeXY: boolean
   /** Off by default: a carriage-mounted laser can crash into the bed on Z homing. */
   homeZ: boolean
@@ -72,6 +76,8 @@ export interface MachineSettings {
   moveToFocusZ: boolean
   focusZMm: number
   laserMode: LaserTrigger
+  rrfLaserPin?: string
+  rrfPwmHz?: number
 }
 
 export interface SliceSettings {

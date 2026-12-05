@@ -6,15 +6,21 @@ export interface BedView {
   originY: number
 }
 
+interface BedArtwork {
+  rect: PlacementRect
+  selected: boolean
+  overflow: boolean
+  raster?: CanvasImageSource | null
+  contours?: ReadonlyArray<Float32Array>
+  contourSource?: PlacementRect
+  rotationPreview?: { angle: number; widthMm: number; heightMm: number }
+}
+
 export interface BedSceneOptions {
   bedWidthMm: number
   bedHeightMm: number
-  rect: PlacementRect | null
-  overflow: boolean
-  /** Optional burn preview drawn inside the placement rectangle. */
-  raster?: CanvasImageSource | null
-  /** Cut contours in bed-space millimetres: [x0, y0, x1, y1, ...]. */
-  contours?: ReadonlyArray<Float32Array>
+  artwork: BedArtwork[]
+  drawnContours?: ReadonlyArray<Float32Array>
 }
 
 const MONO = '"JetBrains Mono", ui-monospace, Consolas, monospace'
@@ -52,24 +58,28 @@ export function drawBedScene(
   height: number,
   options: BedSceneOptions,
 ): void {
-  const { bedWidthMm, bedHeightMm, rect, overflow } = options
+  const { bedWidthMm, bedHeightMm, artwork } = options
   const view = computeBedView(width, height, bedWidthMm, bedHeightMm)
   const { scale, originX, originY } = view
   const bedPxW = bedWidthMm * scale
   const bedPxH = bedHeightMm * scale
 
   ctx.clearRect(0, 0, width, height)
-  ctx.fillStyle = '#0a0a0c'
+  const backdrop = ctx.createLinearGradient(0, 0, width, height)
+  backdrop.addColorStop(0, '#e9d7ff')
+  backdrop.addColorStop(0.55, '#ffe4ee')
+  backdrop.addColorStop(1, '#cbf5e8')
+  ctx.fillStyle = backdrop
   ctx.fillRect(0, 0, width, height)
 
   // Bed surface
-  ctx.fillStyle = '#0e0e12'
+  ctx.fillStyle = '#fffdf8'
   ctx.fillRect(originX, originY, bedPxW, bedPxH)
 
   // Grid: 10 mm minor, 50 mm major
   for (let x = 0; x <= bedWidthMm; x += 10) {
     const [sx] = bedToScreen(view, bedHeightMm, x, 0)
-    ctx.strokeStyle = x % 50 === 0 ? 'rgba(255,255,255,0.075)' : 'rgba(255,255,255,0.028)'
+    ctx.strokeStyle = x % 50 === 0 ? 'rgba(60,39,85,0.17)' : 'rgba(60,39,85,0.08)'
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(sx, originY)
@@ -78,7 +88,7 @@ export function drawBedScene(
   }
   for (let y = 0; y <= bedHeightMm; y += 10) {
     const [, sy] = bedToScreen(view, bedHeightMm, 0, y)
-    ctx.strokeStyle = y % 50 === 0 ? 'rgba(255,255,255,0.075)' : 'rgba(255,255,255,0.028)'
+    ctx.strokeStyle = y % 50 === 0 ? 'rgba(60,39,85,0.17)' : 'rgba(60,39,85,0.08)'
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(originX, sy)
@@ -103,13 +113,13 @@ export function drawBedScene(
   }
 
   // Bed outline
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.strokeStyle = 'rgba(60,39,85,0.16)'
   ctx.lineWidth = 1.25
   ctx.strokeRect(originX, originY, bedPxW, bedPxH)
 
   // Corner registration marks
   const mark = 14
-  ctx.strokeStyle = 'rgba(255,176,32,0.4)'
+  ctx.strokeStyle = 'rgba(133,68,16,0.4)'
   ctx.lineWidth = 1.5
   const right = originX + bedPxW
   const bottom = originY + bedPxH
@@ -130,7 +140,7 @@ export function drawBedScene(
   // Centre crosshair
   const [cx, cy] = bedToScreen(view, bedHeightMm, bedWidthMm / 2, bedHeightMm / 2)
   ctx.setLineDash([3, 5])
-  ctx.strokeStyle = 'rgba(255,255,255,0.09)'
+  ctx.strokeStyle = 'rgba(60,39,85,0.09)'
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.moveTo(cx - 12, cy)
@@ -143,7 +153,7 @@ export function drawBedScene(
   // Origin marker
   const [ox, oy] = bedToScreen(view, bedHeightMm, 0, 0)
   const originArm = Math.min(26, 9 * scale)
-  ctx.strokeStyle = 'rgba(255,176,32,0.8)'
+  ctx.strokeStyle = 'rgba(133,68,16,0.8)'
   ctx.lineWidth = 1.5
   ctx.beginPath()
   ctx.moveTo(ox, oy)
@@ -151,35 +161,62 @@ export function drawBedScene(
   ctx.moveTo(ox, oy)
   ctx.lineTo(ox, oy - originArm)
   ctx.stroke()
-  ctx.fillStyle = '#ffb020'
+  ctx.fillStyle = '#884819'
   ctx.beginPath()
   ctx.arc(ox, oy, 2.4, 0, Math.PI * 2)
   ctx.fill()
 
-  if (rect) {
+  for (const item of artwork) {
+    const { rect, overflow } = item
     const [left, top] = bedToScreen(view, bedHeightMm, rect.x0, rect.y0 + rect.heightMm)
     const w = rect.widthMm * scale
     const h = rect.heightMm * scale
-    const stroke = overflow ? 'rgba(248,113,113,0.9)' : 'rgba(255,176,32,0.8)'
+    const stroke = overflow ? 'rgba(248,113,113,0.9)' : 'rgba(133,68,16,0.8)'
 
-    ctx.fillStyle = overflow ? 'rgba(248,113,113,0.09)' : 'rgba(255,176,32,0.06)'
-    ctx.fillRect(left, top, w, h)
+    if (item.selected || overflow) {
+      ctx.fillStyle = overflow ? 'rgba(248,113,113,0.09)' : 'rgba(105,59,184,0.05)'
+      ctx.fillRect(left, top, w, h)
+    }
 
-    if (options.raster) {
+    ctx.save()
+    const rotation = item.rotationPreview
+    let content = rect
+    if (rotation) {
+      const centerX = rect.x0 + rect.widthMm / 2
+      const centerY = rect.y0 + rect.heightMm / 2
+      const [x, y] = bedToScreen(view, bedHeightMm, centerX, centerY)
+      ctx.translate(x, y)
+      ctx.rotate((rotation.angle * Math.PI) / 180)
+      ctx.translate(-x, -y)
+      content = {
+        x0: centerX - rotation.widthMm / 2,
+        y0: centerY - rotation.heightMm / 2,
+        widthMm: rotation.widthMm,
+        heightMm: rotation.heightMm,
+      }
+    }
+
+    if (item.raster) {
       ctx.save()
       ctx.imageSmoothingEnabled = false
-      ctx.drawImage(options.raster, left, top, w, h)
+      const [x, y] = bedToScreen(view, bedHeightMm, content.x0, content.y0 + content.heightMm)
+      ctx.drawImage(item.raster, x, y, content.widthMm * scale, content.heightMm * scale)
       ctx.restore()
     }
 
-    if (options.contours && options.contours.length > 0) {
+    if (item.contours && item.contours.length > 0) {
       ctx.save()
-      ctx.strokeStyle = 'rgba(45,212,191,0.9)'
+      ctx.strokeStyle = 'rgba(0,115,107,0.9)'
       ctx.lineWidth = 1.25
-      for (const contour of options.contours) {
+      const source = item.contourSource ?? content
+      const ratioX = content.widthMm / source.widthMm
+      const ratioY = content.heightMm / source.heightMm
+      for (const contour of item.contours) {
         ctx.beginPath()
         for (let i = 0; i + 1 < contour.length; i += 2) {
-          const [px, py] = bedToScreen(view, bedHeightMm, contour[i], contour[i + 1])
+          const x = content.x0 + (contour[i] - source.x0) * ratioX
+          const y = content.y0 + (contour[i + 1] - source.y0) * ratioY
+          const [px, py] = bedToScreen(view, bedHeightMm, x, y)
           if (i === 0) ctx.moveTo(px, py)
           else ctx.lineTo(px, py)
         }
@@ -189,6 +226,9 @@ export function drawBedScene(
       ctx.restore()
     }
 
+    ctx.restore()
+
+    if (!item.selected && !overflow) continue
     ctx.setLineDash([6, 4])
     ctx.strokeStyle = stroke
     ctx.lineWidth = 1.25
@@ -197,7 +237,7 @@ export function drawBedScene(
 
     // Solid corner brackets
     const bracket = Math.min(16, w / 4, h / 4)
-    ctx.strokeStyle = overflow ? '#f87171' : '#ffb020'
+    ctx.strokeStyle = overflow ? '#b72c49' : '#884819'
     ctx.lineWidth = 2
     const brackets: Array<[number, number, number, number, number, number]> = [
       [left, top + bracket, left, top, left + bracket, top],
@@ -215,7 +255,7 @@ export function drawBedScene(
 
     // Dimension label
     ctx.font = `11px ${MONO}`
-    ctx.fillStyle = overflow ? '#f87171' : '#ffc95e'
+    ctx.fillStyle = overflow ? '#b72c49' : '#884819'
     ctx.textAlign = 'left'
     ctx.textBaseline = 'bottom'
     const labelX = Math.min(Math.max(left, 4), Math.max(4, width - 130))
@@ -223,12 +263,14 @@ export function drawBedScene(
     ctx.fillText(`${rect.widthMm.toFixed(1)} × ${rect.heightMm.toFixed(1)} mm`, labelX, labelY)
   }
 
+  if (options.drawnContours?.length) drawCutContours(ctx, view, bedHeightMm, options.drawnContours)
+
   // Scale bar
   const barPx = 50 * scale
   if (barPx > 24 && width > barPx + 40) {
     const bx = width - 18 - barPx
     const by = height - 16
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)'
+    ctx.strokeStyle = 'rgba(60,39,85,0.35)'
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(bx, by)
@@ -244,4 +286,29 @@ export function drawBedScene(
     ctx.textBaseline = 'bottom'
     ctx.fillText('50 mm', bx + barPx / 2, by - 4)
   }
+}
+
+export function drawCutContours(
+  ctx: CanvasRenderingContext2D,
+  view: BedView,
+  bedHeight: number,
+  contours: ReadonlyArray<Float32Array>,
+  draft = false,
+) {
+  ctx.save()
+  ctx.strokeStyle = '#00736b'
+  ctx.lineWidth = draft ? 2 : 1.6
+  if (draft) ctx.setLineDash([5, 4])
+  for (const contour of contours) {
+    if (contour.length < 4) continue
+    ctx.beginPath()
+    for (let i = 0; i + 1 < contour.length; i += 2) {
+      const [x, y] = bedToScreen(view, bedHeight, contour[i], contour[i + 1])
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.closePath()
+    ctx.stroke()
+  }
+  ctx.restore()
 }

@@ -1,33 +1,85 @@
 @import 'tailwindcss';
 
+@font-face {
+  font-family: 'Nanum Pen Script';
+  src: url('./assets/fonts/NanumPenScript-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Bebas Neue';
+  src: url('./assets/fonts/bebasneue.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Lobster';
+  src: url('./assets/fonts/lobster.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Pacifico';
+  src: url('./assets/fonts/pacifico.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Anton';
+  src: url('./assets/fonts/anton.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Courgette';
+  src: url('./assets/fonts/courgette.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Caveat';
+  src: url('./assets/fonts/caveat.ttf') format('truetype');
+  font-display: swap;
+  font-weight: 400 700;
+}
+
 @theme {
-  --font-sans:
-    'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --color-pastel-lilac: #e8d2ff;
+  --color-pastel-mint: #c7f5df;
+  --color-pastel-peach: #ffdabd;
+  --color-pastel-rose: #ffd2e8;
+  --color-pastel-sky: #d3e8ff;
+  --color-pastel-lemon: #fff0b1;
+  --color-peach-ink: #874519;
+  --color-sky-ink: #2d4a84;
+
+  --font-hand: 'Nanum Pen Script', cursive;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
 
-  --color-ink-950: #08080a;
-  --color-ink-900: #0c0c0f;
-  --color-ink-850: #101014;
-  --color-ink-800: #16161b;
-  --color-ink-750: #1b1b21;
-  --color-ink-700: #23232a;
-  --color-ink-600: #31313a;
-  --color-ink-500: #4a4a55;
-  --color-ink-400: #7d7d8a;
-  --color-ink-300: #a6a6b2;
-  --color-ink-200: #cdcdd6;
-  --color-ink-100: #ededf2;
+  --color-ink-950: #ffffff;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #f8f6fc;
+  --color-ink-800: #f0edf8;
+  --color-ink-750: #eae6f3;
+  --color-ink-700: #e1dceb;
+  --color-ink-600: #b8b0c5;
+  --color-ink-500: #655d73;
+  --color-ink-400: #61586e;
+  --color-ink-300: #51485e;
+  --color-ink-200: #382e48;
+  --color-ink-100: #272033;
 
-  --color-laser-600: #c47f00;
-  --color-laser-500: #ffb020;
-  --color-laser-400: #ffc95e;
-  --color-vector-500: #2dd4bf;
-  --color-danger-500: #f87171;
+  --color-laser-600: #4c2a97;
+  --color-laser-500: #693bb8;
+  --color-laser-400: #56309d;
+  --color-vector-500: #006d66;
+  --color-danger-500: #b72c49;
 }
 
 @layer base {
   html {
-    color-scheme: dark;
+    color-scheme: light;
   }
 
   body {
@@ -80,7 +132,7 @@
     border-radius: 9999px;
     border: 2px solid var(--color-ink-950);
     background: var(--color-laser-500);
-    box-shadow: 0 0 0 1px rgb(255 176 32 / 0.45);
+    box-shadow: 0 0 0 1px rgb(105 59 184 / 0.35);
   }
 
   input[type='range']::-moz-range-track {
@@ -110,5 +162,72 @@
   .dot-grid {
     background-image: radial-gradient(rgb(255 255 255 / 0.045) 1px, transparent 1px);
     background-size: 16px 16px;
+  }
+}
+
+/* Handwritten display text needs room for ascenders and descenders. */
+.workshop-heading {
+  font-family: var(--font-hand);
+  line-height: 1.12;
+  letter-spacing: 0.015em;
+  word-spacing: 0.08em;
+}
+
+.setting-copy {
+  display: grid;
+  min-width: 0;
+  gap: 0.125rem;
+}
+
+.pastel-workspace {
+  background:
+    radial-gradient(ellipse at 0% 15%, #e8ddff 0%, transparent 56%),
+    radial-gradient(ellipse at 100% 95%, #d7f3e8 0%, transparent 58%), #fff0e9;
+}
+
+.workshop-section {
+  --step-color: var(--color-pastel-lilac);
+  margin: 10px;
+  border: 1px solid color-mix(in srgb, var(--step-color), var(--color-ink-600) 45%);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.workshop-section:nth-of-type(2) {
+  --step-color: var(--color-pastel-mint);
+}
+.workshop-section:nth-of-type(3) {
+  --step-color: var(--color-pastel-peach);
+}
+.workshop-section:nth-of-type(4) {
+  --step-color: var(--color-pastel-rose);
+}
+.workshop-section:nth-of-type(5) {
+  --step-color: var(--color-pastel-sky);
+}
+.workshop-section:nth-of-type(6) {
+  --step-color: var(--color-pastel-lemon);
+}
+.workshop-section > button {
+  background: var(--step-color);
+}
+.workshop-section > button:hover {
+  background: color-mix(in srgb, var(--step-color), var(--color-ink-600) 16%);
+}
+.workshop-section > button + div {
+  padding-top: 14px;
+}
+
+.workshop-section:nth-of-type(7) {
+  --step-color: var(--color-pastel-sky);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }
